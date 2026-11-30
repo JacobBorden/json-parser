@@ -1,0 +1,49 @@
+# Offline Neuro vocabulary compatibility fixture
+
+This fixture compiles Neuro-Net-DLL's actual vocabulary loader against the
+standalone parser. It checks decimal-exponent token IDs and sequence length in
+both C and German numeric locales, a nested subnormal, parse errors, and an
+early return after successful parsing. It exercises the loader again after
+that return.
+
+## Prepare the consumer
+
+Use a disposable copy of these files from Neuro-Net-DLL commit
+`a40b27d2d1fa35be7de7e1b1d68d69b44d58492f`:
+
+- `src/utilities/vocabulary.cpp` and `src/utilities/vocabulary.h`
+- `src/math/matrix.h`
+- `src/utilities/logger.h` and `src/utilities/timer.h`
+
+Keep the relative paths. In the copied files, change the parser header include
+in `vocabulary.h` to `"json.h"` and the exception header include in
+`vocabulary.cpp` to `"json_exception.h"`. Remove the manual cleanup block
+in `Vocabulary::load_from_json`, from the comment starting
+`// Cleanup for JsonParser::Parse` through the closing brace immediately
+before `return true;`. The standalone root `JsonValue` owns the children
+and releases the tree on success and on early returns.
+
+## Run on Linux
+
+Set `parser` to the absolute standalone checkout and `consumer` to the
+absolute copied Neuro `src/utilities` directory. Use a GCC toolchain with
+OpenMP and an installed `de_DE.utf8` or `de_DE.UTF-8` numeric locale.
+Run in a new temporary directory because the executable writes a relative
+`vocabulary-fixture.json` file.
+
+```sh
+fixture=$(mktemp -d)
+cd "$fixture"
+g++ -std=c++17 -DNDEBUG -O1 -g -fopenmp -fno-omit-frame-pointer \
+  -fsanitize=address,undefined -I"$consumer" -I"$parser" \
+  "$parser/tests/downstream/neuro_vocabulary.cpp" \
+  "$consumer/vocabulary.cpp" "$parser/json.cpp" -o neuro-vocabulary
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
+  ./neuro-vocabulary
+```
+
+For a standalone-library linkage check, replace `"$parser/json.cpp"` with the
+matching out-of-source CMake build's `libjson_parser.a` and omit the sanitizer
+flags. The expected result is nine passing checks. The fixture is an opt-in
+consumer test and uses the pinned legacy Neuro Matrix header. Full Neuro
+integration and dependency migration have separate acceptance gates.
