@@ -6,7 +6,25 @@ both C and German numeric locales, a nested subnormal, parse errors, and an
 early return after successful parsing. It exercises the loader again after
 that return.
 
-## Prepare the consumer
+## Run Neuro's upstream vocabulary tests
+
+From the standalone parser checkout, supply a local Neuro-Net-DLL Git
+repository that contains the pinned commit. The runner uses Bash, Git, tar,
+Python 3, GCC with OpenMP and sanitizers, GoogleTest development libraries,
+and an installed German UTF-8 numeric locale. It runs entirely offline.
+
+```sh
+bash tests/downstream/run-neuro-vocabulary.sh /path/to/Neuro-Net-DLL
+```
+
+The runner exports the pinned files into a temporary directory and first runs
+Neuro's vocabulary suite with its vendored parser. It then runs the same
+upstream test source with the adapted loader and standalone parser under
+AddressSanitizer, leak detection, and UndefinedBehaviorSanitizer. The
+standalone numeric fixture runs under the same sanitizers. Expect 17
+GoogleTest cases with each parser and nine standalone fixture checks.
+
+## Prepare the consumer manually
 
 Use a disposable copy of these files from Neuro-Net-DLL commit
 `a40b27d2d1fa35be7de7e1b1d68d69b44d58492f`:
