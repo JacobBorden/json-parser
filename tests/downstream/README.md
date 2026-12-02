@@ -65,3 +65,18 @@ matching out-of-source CMake build's `libjson_parser.a` and omit the sanitizer
 flags. The expected result is nine passing checks. The fixture is an opt-in
 consumer test and uses the pinned legacy Neuro Matrix header. Full Neuro
 integration and dependency migration have separate acceptance gates.
+
+## Run Neuro's encoder-only transformer persistence tests
+
+```sh
+bash tests/downstream/run-neuro-transformer-model.sh /path/to/Neuro-Net-DLL
+```
+
+The runner uses the same pinned Neuro revision as the vocabulary runner. It
+exports Neuro source to a temporary directory and adapts the encoder-only
+TransformerModel persistence code to the standalone parser's owning JsonValue.
+It runs Neuro's upstream transformer model cases plus a save/load round trip,
+rejection of a missing encoder matrix, and a save to a missing directory. The
+runner uses the pinned legacy Matrix and checks cleanup with AddressSanitizer,
+leak detection and UndefinedBehaviorSanitizer. It runs entirely offline and
+requires no numeric locale setup.
