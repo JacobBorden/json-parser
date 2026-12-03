@@ -136,6 +136,14 @@ int main(int argc, char **argv) {
       Reject("1,5");
       Check(JsonParser::Parse("[1,5]").GetArray().size() == 2);
 
+      const auto nested = JsonParser::Parse("{\"weights\":[0.125,-0.0]}");
+      Check(nested.ToString() == "{\"weights\": [0.125000, -0.000000]}");
+      const auto restored = JsonParser::Parse(nested.ToString(true));
+      const auto& weights = restored.GetObject().at("weights")->GetArray();
+      Check(weights.size() == 2);
+      Check(weights[0].GetNumber() == 0.125);
+      Check(weights[1].GetNumber() == 0.0 && std::signbit(weights[1].GetNumber()));
+
       const int original_rounding = std::fegetround();
       Check(original_rounding != -1);
       RestoreRounding restore_rounding{original_rounding};

@@ -1,6 +1,7 @@
 #include "transformer/transformer_model.h"
 
 #include <gtest/gtest.h>
+#include <clocale>
 
 #include <fstream>
 #include <iterator>
@@ -12,8 +13,25 @@ namespace {
 using NeuroNet::Transformer::TransformerModel;
 constexpr char model_path[] = "transformer-fixture.json";
 
-TEST(TransformerPersistence, RoundTripsWeightsAndPrediction)
+class TransformerNumericLocale : public testing::TestWithParam<const char*> {};
+
+TEST_P(TransformerNumericLocale, RoundTripsWeightsAndPrediction)
 {
+    const char* current_locale = std::setlocale(LC_NUMERIC, nullptr);
+    ASSERT_NE(current_locale, nullptr);
+    struct RestoreNumericLocale {
+        std::string name;
+        ~RestoreNumericLocale() { std::setlocale(LC_NUMERIC, name.c_str()); }
+    } restore{current_locale};
+
+    const bool comma_decimal = std::string(GetParam()) == "de_DE";
+    const char* active_locale = std::setlocale(LC_NUMERIC, comma_decimal ? "de_DE.utf8" : "C");
+    if (active_locale == nullptr && comma_decimal)
+        active_locale = std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
+    ASSERT_NE(active_locale, nullptr);
+    const std::string locale_name(active_locale);
+    ASSERT_STREQ(std::localeconv()->decimal_point, comma_decimal ? "," : ".");
+
     TransformerModel original(4, 4, 4, 1, 2, 8, 0, 0, 0.125f);
     auto fixed_weights = [](std::size_t rows, std::size_t cols, std::size_t offset) {
         Matrix::Matrix<float> weights(rows, cols);
@@ -67,7 +85,10 @@ TEST(TransformerPersistence, RoundTripsWeightsAndPrediction)
             EXPECT_NEAR(actual[row][col], expected[row][col], 1e-4f);
         }
     }
+    EXPECT_EQ(locale_name, std::setlocale(LC_NUMERIC, nullptr));
 }
+
+INSTANTIATE_TEST_SUITE_P(NumericLocales, TransformerNumericLocale, testing::Values("C", "de_DE"));
 
 TEST(TransformerPersistence, RejectsMissingLayerMatrixAfterParsing)
 {
