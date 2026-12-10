@@ -49,6 +49,14 @@ locale, a JSON decimal now yields its full value where an earlier parser
 could return only its integer prefix. These rules apply to parsing through
 `JsonParser::Parse`, including numbers in arrays and objects.
 
+### Numeric Serialization
+
+For finite numbers, both `JsonValue::ToString` modes use a period as the
+decimal separator, omit digit grouping, and emit six fractional digits.
+Formatting leaves the caller's locale in effect and preserves the sign of
+negative zero. The fixed precision can round small nonzero values to zero
+on output, even when the parser accepted them as nonzero.
+
 ### Error Handling
 The parser uses C++ exceptions. The `JsonParseException` class (derived from `std::exception`) is thrown whenever the parser encounters malformed JSON, such as unexpected characters or truncated inputs.
 
