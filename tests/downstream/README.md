@@ -82,3 +82,23 @@ predictions and check that the caller's numeric locale stays active. Expect nine
 tests. The runner uses the pinned legacy Matrix, requires an installed
 `de_DE.utf8` or `de_DE.UTF-8` locale, and runs entirely offline with
 AddressSanitizer, leak detection and UndefinedBehaviorSanitizer.
+
+## Run Neuro's core JSON consumer tests
+
+```sh
+bash tests/downstream/run-neuro-core-json.sh /path/to/Neuro-Net-DLL
+```
+
+Supply a local Git repository containing the same pinned Neuro revision. The
+runner uses Bash, Git, tar, sed, GCC with OpenMP and sanitizers, and GoogleTest
+development libraries. It exports the pinned files to a temporary directory,
+applies the ownership adapter, and builds with C++17. The adapter replaces
+Neuro's vendored parser includes, removes manual child deletion, and transfers
+new children to the standalone parser's owning object.
+
+Expect 23 upstream cases in the C locale with AddressSanitizer, leak detection
+and UndefinedBehaviorSanitizer. They cover JSON matrix input and output,
+vocabulary-backed string input, and model serialization and reload. The runner
+uses Neuro's pinned legacy Matrix and leaves the supplied checkout untouched.
+This qualifies the selected core JSON paths. Full Neuro dependency integration
+and suite qualification are separate steps.
