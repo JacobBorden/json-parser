@@ -102,3 +102,40 @@ vocabulary-backed string input, and model serialization and reload. The runner
 uses Neuro's pinned legacy Matrix and leaves the supplied checkout untouched.
 This qualifies the selected core JSON paths. Full Neuro dependency integration
 and suite qualification are separate steps.
+
+## Exchange model and vocabulary files with unmodified Neuro
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL
+```
+
+This offline check requires Bash, Git, tar, GCC with OpenMP and sanitizers,
+GoogleTest and the German UTF-8 numeric locale. It prints both commit IDs and
+exports the same Neuro pin as above and the parser sources from the current
+Git HEAD. Uncommitted parser edits are excluded.
+
+Neuro saves a one-layer model using its own vendored JSON implementation.
+A separate executable built with the standalone parser reads and rewrites
+both the model and the vocabulary under C and German numeric locales. Only
+this executable runs under ASan, leak detection and UBSan. Neuro stays in
+the C locale and loads each pair of rewritten files in a fresh process.
+
+Expect three passing GoogleTest invocations, one save and two reloads.
+They check weights, bias, activation, persisted sequence length, token
+mapping, padding and two predictions. The parameters are exactly representable
+at six decimal places. This check covers file interchange only.
+
+### Direct dependency check
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL --direct
+```
+
+This separate check substitutes the standalone implementation at Neuro's
+vendored header paths and enables sanitizers on the consumer too. It leaves
+the consumer code unchanged and returns a failure if the build or tests fail.
+The pinned Neuro code calls `GetObject().clear()`, while the standalone
+`GetObject()` returns a const reference. The build currently fails there.
+Enabling mutation alone is unsafe. Neuro manually deletes nested children
+that the standalone tree owns. Keep direct integration blocked until both
+the API and lifetime contracts agree.
