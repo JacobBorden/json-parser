@@ -125,6 +125,27 @@ They check weights, bias, activation, persisted sequence length, token
 mapping, padding and two predictions. The parameters are exactly representable
 at six decimal places. This check covers file interchange only.
 
+### Exchange models with the ownership adapter
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL --adapted
+```
+
+This mode also requires GNU sed. It builds the unmodified Neuro consumer
+first, then applies only the production hunks of the core JSON patch to the
+temporary export. The adapted binary links the pinned standalone parser
+and runs under ASan, leak detection and UBSan. The standalone tree owns
+its children throughout save, load and vocabulary processing. The unmodified
+binary keeps its vendored parser and runs in the C locale without sanitizers.
+
+Expect nine passing invocations in separate processes. Unmodified Neuro
+saves once. In each of the C and German numeric locales, the adapted binary
+loads that model and saves a new model in a fresh directory. Both binaries
+then load the new model. Each invocation loads the original exponent-form
+vocabulary, checks predictions and verifies that the numeric locale stays
+active. No intermediate rewrite is involved. This checks migration in both
+directions for this fixture only. It does not qualify a drop-in replacement.
+
 ### Direct dependency check
 
 ```sh

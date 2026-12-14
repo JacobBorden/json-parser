@@ -1,5 +1,8 @@
 #include "neural_network/neuronet.h"
 #include <gtest/gtest.h>
+#include <clocale>
+#include <cstdlib>
+#include <string>
 #include <vector>
 
 namespace {
@@ -30,7 +33,27 @@ void CheckPredictions(NeuroNet::NeuroNet& model)
     CheckOutput(model, R"({"input_batch":["hello hello"]})", 7.375f);
 }
 
-TEST(NeuroInterchange, Save)
+class NeuroInterchange : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        const char* requested = std::getenv("LC_ALL");
+        ASSERT_NE(requested, nullptr);
+        ASSERT_NE(std::setlocale(LC_NUMERIC, requested), nullptr);
+        numeric_locale = std::setlocale(LC_NUMERIC, nullptr);
+        ASSERT_STREQ(std::localeconv()->decimal_point, std::string(requested) == "C" ? "." : ",");
+    }
+
+    void TearDown() override
+    {
+        EXPECT_EQ(numeric_locale, std::setlocale(LC_NUMERIC, nullptr));
+    }
+
+    std::string numeric_locale;
+};
+
+TEST_F(NeuroInterchange, Save)
 {
     NeuroNet::NeuroNet model;
     model.SetInputSize(3);
@@ -45,9 +68,9 @@ TEST(NeuroInterchange, Save)
     ASSERT_TRUE(model.save_model("model.json"));
 }
 
-TEST(NeuroInterchange, Reload)
+TEST_F(NeuroInterchange, Reload)
 {
-    auto model = NeuroNet::NeuroNet::load_model("rewritten-model.json");
+    auto model = NeuroNet::NeuroNet::load_model("model.json");
     ASSERT_EQ(model.GetInputSize(), 3);
     ASSERT_EQ(model.getLayerCount(), 1);
     const auto& layer = model.getLayer(0);
@@ -57,7 +80,7 @@ TEST(NeuroInterchange, Reload)
     EXPECT_EQ(layer.get_biases().BiasVector, biases);
     // Check the persisted setting before loading vocabulary can overwrite it.
     EXPECT_EQ(model.getVocabulary().get_max_sequence_length(), 3);
-    ASSERT_TRUE(model.LoadVocabulary("rewritten-vocabulary.json"));
+    ASSERT_TRUE(model.LoadVocabulary("vocabulary.json"));
     CheckPredictions(model);
 }
 

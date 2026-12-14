@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 1 && ( $# -ne 2 || ${2:-} != --direct ) ]]; then
-    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--direct]" >&2
+mode=${2-}
+if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && $mode != --direct && $mode != --adapted ) ]]; then
+    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--direct|--adapted]" >&2
     exit 2
 fi
 
@@ -22,18 +23,22 @@ export LC_ALL=C OMP_NUM_THREADS=2
 export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
 flags=(-std=c++17 -DNDEBUG -O1)
 sanitizers=(-g -fno-omit-frame-pointer -fsanitize=address,undefined)
-dependency=(src/utilities/json/json.cpp)
-if [[ ${2:-} == --direct ]]; then
+build_consumer() {
+    local output=$1
+    shift
+    g++ "${flags[@]}" -fopenmp -Isrc "$fixture/neuro_interchange.cpp" \
+        src/neural_network/neuronet.cpp src/utilities/{vocabulary,logger,timer}.cpp \
+        "$@" -lgtest_main -lgtest -pthread -o "$output"
+}
+
+if [[ $mode == --direct ]]; then
     # Replace only the vendored dependency, preserving Neuro's include paths.
     printf '#include "../../../json.h"\n' > src/utilities/json/json.hpp
     printf '#include "../../../json_exception.h"\n' > src/utilities/json/json_exception.hpp
-    dependency=(json.cpp "${sanitizers[@]}")
+    build_consumer consumer json.cpp "${sanitizers[@]}"
+else
+    build_consumer consumer src/utilities/json/json.cpp
 fi
-
-g++ "${flags[@]}" -fopenmp -Isrc "$fixture/neuro_interchange.cpp" \
-    src/neural_network/neuronet.cpp src/utilities/{vocabulary,logger,timer}.cpp \
-    "${dependency[@]}" -lgtest_main -lgtest -pthread -o consumer
-g++ "${flags[@]}" "${sanitizers[@]}" -I. "$fixture/rewrite_json.cpp" json.cpp -o rewrite
 
 cat > vocabulary.json <<'JSON'
 {
@@ -45,15 +50,40 @@ cat > vocabulary.json <<'JSON'
 JSON
 
 run_case() {
-    ./consumer --gtest_filter="NeuroInterchange.$1" --gtest_color=no | tee results.log
+    echo "$1 $2 with LC_NUMERIC=$3"
+    LC_ALL="$3" "$scratch/$1" --gtest_filter="NeuroInterchange.$2" --gtest_color=no | tee results.log
     grep -Fxq '[  PASSED  ] 1 test.' results.log
 }
 
-run_case Save
+if [[ $mode == --adapted ]]; then
+    # The vendored binary is complete. Adapt only the disposable production sources.
+    sed -i -E 's/[[:blank:]]+$//' src/neural_network/neuronet.{cpp,h} src/utilities/vocabulary.{cpp,h}
+    git apply --include='src/*' "$fixture/neuro-core-json.patch"
+    build_consumer adapted -I. json.cpp "${sanitizers[@]}"
+
+    run_case consumer Save C
+    for locale in C de_DE.utf8; do
+        run_case adapted Reload "$locale"
+        # Isolate each writer so a missing save cannot reuse a previous model.
+        mkdir "$locale"
+        cp vocabulary.json "$locale/"
+        (
+            cd "$locale"
+            run_case adapted Save "$locale"
+            run_case consumer Reload C
+            run_case adapted Reload "$locale"
+        )
+    done
+    exit 0
+fi
+
+g++ "${flags[@]}" "${sanitizers[@]}" -I. "$fixture/rewrite_json.cpp" json.cpp -o rewrite
+run_case consumer Save C
+mkdir rewritten
 for locale in C de_DE.utf8; do
     echo "Rewriting model and vocabulary with LC_NUMERIC=$locale"
     for file in model.json vocabulary.json; do
-        ./rewrite "$locale" < "$file" > "rewritten-$file"
+        ./rewrite "$locale" < "$file" > "rewritten/$file"
     done
-    run_case Reload
+    (cd rewritten && run_case consumer Reload C)
 done
