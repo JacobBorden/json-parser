@@ -146,6 +146,33 @@ vocabulary, checks predictions and verifies that the numeric locale stays
 active. No intermediate rewrite is involved. This checks migration in both
 directions for this fixture only. It does not qualify a drop-in replacement.
 
+### Run unchanged Neuro code with a test-only ownership bridge
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL --bridge
+```
+
+This mode replaces only the JSON dependency in the temporary Neuro export.
+The model, vocabulary, legacy Matrix and upstream test sources stay unchanged.
+The runner compiles the standalone parser from the printed commit with two
+type names remapped to avoid collisions. The bridge copies parsed values into
+a separate tree and converts back for serialization. All parsing and writing
+in the bridged binary use the standalone implementation.
+
+Neuro manually deletes children in some paths and leaves the model tree
+intact in others. Each object child in the bridge points back to its map
+slot and nulls it on destruction. The parent deletes remaining children.
+This relies on the pinned code clearing maps only after manual deletion.
+The bridge supports this specific use of the API. It adds copies, cannot
+support arbitrary map mutation and provides no binary compatibility.
+
+Expect 40 upstream tests (17 vocabulary and 23 core JSON), nine vocabulary
+checks including parse failures and early returns, and the same nine
+fresh-process exchanges described above. The upstream tests, vocabulary
+checks and six bridged exchange invocations use ASan, leak detection and
+UBSan. The three vendored invocations remain unsanitized. A pass qualifies
+only these paths through the bridge. Keep the direct check separate.
+
 ### Direct dependency check
 
 ```sh
