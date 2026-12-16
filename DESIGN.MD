@@ -60,6 +60,10 @@ on output, even when the parser accepted them as nonzero.
 ### Error Handling
 The parser uses C++ exceptions. The `JsonParseException` class (derived from `std::exception`) is thrown whenever the parser encounters malformed JSON, such as unexpected characters or truncated inputs.
 
+A comma in an object must separate two members. A closing brace after a comma
+and optional whitespace raises `JsonParseException` at the brace, including
+inside nested objects. Empty objects remain valid.
+
 ## Design Decisions
 - **In-Memory Parsing**: The parser currently only accepts an entire string, meaning it loads the whole JSON structure into memory at once. It is not a streaming parser. This favors simplicity but increases memory footprint for large JSON files.
 - **Numbers as Doubles**: All JSON numbers are parsed and stored as `double`. There is no distinction between integer and floating-point types internally.

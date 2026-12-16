@@ -255,6 +255,8 @@ std::unordered_map<std::string, JsonValue*> JsonParser::ParseObject(const std::s
 				{
 					++index;
 					SkipWhitespace(json_string, index);
+					if (index < json_string.size() && json_string[index] == '}')
+						ThrowError("Expected object key", json_string, index);
 				}
 				else if (c == '}')
 					break;

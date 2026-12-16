@@ -187,3 +187,22 @@ The pinned Neuro code calls `GetObject().clear()`, while the standalone
 Enabling mutation alone is unsafe. Neuro manually deletes nested children
 that the standalone tree owns. Keep direct integration blocked until both
 the API and lifetime contracts agree.
+
+### Compare the two parsers with Neuro's unchanged JSON tests
+
+```sh
+bash tests/downstream/run-neuro-json.sh /path/to/Neuro-Net-DLL
+```
+
+This offline check runs all 48 cases in the pinned `tests/test_json.cpp`
+first with Neuro's vendored parser and then with the standalone parser
+from the printed commit. Only the header paths change in the temporary
+export. The standalone run enables ASan, leak detection and UBSan.
+No ownership bridge or model code is involved.
+
+Both runs must pass all 48 tests for the command to succeed. The standalone
+parser rejects trailing commas in both objects and arrays. One known
+difference remains in `JsonLibTest.ParseErrorUnexpectedEndObject`. Both
+parsers throw for a missing closing brace, but Neuro checks the exact
+message and the standalone parser reports the error with line and column.
+The runner leaves this failure visible.
