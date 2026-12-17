@@ -64,6 +64,12 @@ A comma in an object must separate two members. A closing brace after a comma
 and optional whitespace raises `JsonParseException` at the brace, including
 inside nested objects. Empty objects remain valid.
 
+End of input after a complete member value and any whitespace reports
+`Unexpected end of object definition, missing '}'` instead of the generic
+`Unexpected character`. The exception still includes the one-based position
+of the end of input in both `what()` and `GetLine()` / `GetColumn()`. A
+missing value or an unfinished member after a comma keeps its own error.
+
 ## Design Decisions
 - **In-Memory Parsing**: The parser currently only accepts an entire string, meaning it loads the whole JSON structure into memory at once. It is not a streaming parser. This favors simplicity but increases memory footprint for large JSON files.
 - **Numbers as Doubles**: All JSON numbers are parsed and stored as `double`. There is no distinction between integer and floating-point types internally.

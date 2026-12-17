@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 1 ]]; then
-    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository>" >&2
+if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && ${2-} != --neuro-errors ) ]]; then
+    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--neuro-errors]" >&2
     exit 2
 fi
 
@@ -27,9 +27,15 @@ run_suite() {
 }
 
 run_suite vendored src/utilities/json/json.cpp
-# Forward only the two include paths. Keep Neuro's tests and the standalone
-# types, ownership and exception messages unchanged.
+# Use the same parser and unmodified upstream tests in both modes.
 printf '#include "../../../json.h"\n' > src/utilities/json/json.hpp
-printf '#include "../../../json_exception.h"\n' > src/utilities/json/json_exception.hpp
+candidate=standalone
+if [[ ${2-} == --neuro-errors ]]; then
+    # Only the temporary export uses Neuro's message-only exception contract.
+    git -C "$parser" show "$parser_pin:tests/downstream/neuro_json_errors.hpp" > json_exception.h
+    candidate=neuro_errors
+else
+    printf '#include "../../../json_exception.h"\n' > src/utilities/json/json_exception.hpp
+fi
 export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
-run_suite standalone json.cpp -fno-omit-frame-pointer -fsanitize=address,undefined
+run_suite "$candidate" json.cpp -fno-omit-frame-pointer -fsanitize=address,undefined

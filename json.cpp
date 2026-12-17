@@ -248,20 +248,20 @@ std::unordered_map<std::string, JsonValue*> JsonParser::ParseObject(const std::s
 
 			SkipWhitespace(json_string, index);
 
-			if(index < json_string.length())
+			if (index >= json_string.size())
+				ThrowError("Unexpected end of object definition, missing '}'", json_string, index);
+
+			const char c = json_string[index];
+			if (c == ',')
 			{
-				char c = json_string[index];
-				if(c==',')
-				{
-					++index;
-					SkipWhitespace(json_string, index);
-					if (index < json_string.size() && json_string[index] == '}')
-						ThrowError("Expected object key", json_string, index);
-				}
-				else if (c == '}')
-					break;
-				else ThrowError("Expected ',' or '}' while parsing object", json_string, index);
+				++index;
+				SkipWhitespace(json_string, index);
+				if (index < json_string.size() && json_string[index] == '}')
+					ThrowError("Expected object key", json_string, index);
 			}
+			else if (c == '}')
+				break;
+			else ThrowError("Expected ',' or '}' while parsing object", json_string, index);
 		}
 		ExpectChar(json_string, index, '}');
 	} catch (...) {

@@ -200,9 +200,22 @@ from the printed commit. Only the header paths change in the temporary
 export. The standalone run enables ASan, leak detection and UBSan.
 No ownership bridge or model code is involved.
 
-Both runs must pass all 48 tests for the command to succeed. The standalone
-parser rejects trailing commas in both objects and arrays. One known
-difference remains in `JsonLibTest.ParseErrorUnexpectedEndObject`. Both
-parsers throw for a missing closing brace, but Neuro checks the exact
-message and the standalone parser reports the error with line and column.
-The runner leaves this failure visible.
+Both runs must pass all 48 tests for the command to succeed. The direct
+check still fails `JsonLibTest.ParseErrorUnexpectedEndObject`. After a
+complete member value, the two parsers now report the same missing-brace
+reason. The standalone message also includes the position (`at line 1,
+column 16` in this case), while Neuro compares the whole message exactly.
+
+To isolate the difference in exception formatting, run a separate comparison.
+
+```sh
+bash tests/downstream/run-neuro-json.sh /path/to/Neuro-Net-DLL --neuro-errors
+```
+
+This mode replaces only the exception header in the temporary standalone
+export. A test adapter forwards the parser's reason to Neuro's vendored
+exception constructor and discards the coordinates. It does not rewrite
+messages or change the upstream tests. Expect 48 passes in each run. This
+checks the message-only contract separately from the standalone library's
+location diagnostics, which are covered by `test_error_handling`. Neither
+comparison exercises Neuro's model ownership or establishes ABI compatibility.
