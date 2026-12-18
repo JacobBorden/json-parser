@@ -99,6 +99,7 @@ if [[ $mode == --adapted || $mode == --bridge ]]; then
             run_case "$candidate" Save "$locale"
             run_case consumer Reload C
             run_case "$candidate" Reload "$locale"
+            run_case "$candidate" InvalidBiasAfterWeights "$locale"
         )
     done
     exit 0
