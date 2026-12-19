@@ -72,16 +72,26 @@ integration and dependency migration have separate acceptance gates.
 bash tests/downstream/run-neuro-transformer-model.sh /path/to/Neuro-Net-DLL
 ```
 
-The runner uses the same pinned Neuro revision as the vocabulary runner. It
-exports Neuro source to a temporary directory and adapts the encoder-only
-TransformerModel persistence code to the standalone parser's owning JsonValue.
-It runs Neuro's upstream transformer model cases plus a save/load round trip
-in both the C and German numeric locales, rejection of a missing encoder
-matrix, and a save to a missing directory. The round trips compare weights and
-predictions and check that the caller's numeric locale stays active. Expect nine
-tests. The runner uses the pinned legacy Matrix, requires an installed
-`de_DE.utf8` or `de_DE.UTF-8` locale, and runs entirely offline with
-AddressSanitizer, leak detection and UndefinedBehaviorSanitizer.
+To run the same cases with Neuro's original transformer sources and manual
+cleanup paths, use the test-only ownership bridge described below.
+
+```sh
+bash tests/downstream/run-neuro-transformer-model.sh /path/to/Neuro-Net-DLL --bridge
+```
+
+Both modes export the same Neuro pin as the vocabulary runner and take the
+parser and fixture from the printed parser HEAD. Commit changes before testing.
+The default mode uses Python 3 to adapt the temporary consumer to the owning
+standalone JsonValue. The bridge mode replaces only the JSON dependency. It
+retains Neuro's matrix copies, explicit deletes and map erasures. Passing
+through the bridge still leaves direct substitution unqualified.
+
+Expect nine passes per mode under ASan, leak detection and UBSan. Five are
+upstream transformer tests. Two round trips check the exact embedding and
+all eight encoder parameter matrices, predictions and locale preservation
+in C and German numeric locales. The other two exercise a missing encoder
+matrix and a failed save to a missing directory. These offline checks use
+the pinned legacy Matrix and require an installed German UTF-8 locale.
 
 ## Run Neuro's core JSON consumer tests
 

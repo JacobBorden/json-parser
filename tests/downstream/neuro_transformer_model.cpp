@@ -13,6 +13,19 @@ namespace {
 using NeuroNet::Transformer::TransformerModel;
 constexpr char model_path[] = "transformer-fixture.json";
 
+void CheckMatrix(const char* name, const Matrix::Matrix<float>& expected,
+                 const Matrix::Matrix<float>& actual)
+{
+    SCOPED_TRACE(name);
+    ASSERT_EQ(actual.rows(), expected.rows());
+    ASSERT_EQ(actual.cols(), expected.cols());
+    for (std::size_t row = 0; row < expected.rows(); ++row) {
+        for (std::size_t col = 0; col < expected.cols(); ++col) {
+            EXPECT_EQ(actual[row][col], expected[row][col]) << "row " << row << ", column " << col;
+        }
+    }
+}
+
 class TransformerNumericLocale : public testing::TestWithParam<const char*> {};
 
 TEST_P(TransformerNumericLocale, RoundTripsWeightsAndPrediction)
@@ -68,14 +81,21 @@ TEST_P(TransformerNumericLocale, RoundTripsWeightsAndPrediction)
     EXPECT_EQ(restored.get_num_encoder_layers(), 1);
     EXPECT_FLOAT_EQ(restored.get_layer_norm_epsilon(), 0.125f);
 
-    const auto& embedding = restored.get_embedding_layer().get_weights();
-    ASSERT_EQ(embedding.rows(), 4u);
-    ASSERT_EQ(embedding.cols(), 4u);
-    for (std::size_t row = 0; row < 4; ++row) {
-        for (std::size_t col = 0; col < 4; ++col) {
-            EXPECT_FLOAT_EQ(embedding[row][col], weights[row][col]);
-        }
-    }
+    // All fixture values are exact multiples of 1/16. A matching prediction
+    // alone can hide a dropped or interchanged parameter.
+    CheckMatrix("embedding", weights, restored.get_embedding_layer().get_weights());
+    ASSERT_EQ(restored.get_encoder_layers().size(), 1u);
+    const auto& loaded = restored.get_encoder_layers().front();
+    const auto& loaded_attention = loaded.get_multi_head_attention_module();
+    CheckMatrix("mha_Wq", attention.get_wq(), loaded_attention.get_wq());
+    CheckMatrix("mha_Wk", attention.get_wk(), loaded_attention.get_wk());
+    CheckMatrix("mha_Wv", attention.get_wv(), loaded_attention.get_wv());
+    CheckMatrix("mha_Wo", attention.get_wo(), loaded_attention.get_wo());
+    const auto& loaded_ffn = loaded.get_ffn_module();
+    CheckMatrix("ffn_W1", ffn.get_W1(), loaded_ffn.get_W1());
+    CheckMatrix("ffn_b1", ffn.get_b1(), loaded_ffn.get_b1());
+    CheckMatrix("ffn_W2", ffn.get_W2(), loaded_ffn.get_W2());
+    CheckMatrix("ffn_b2", ffn.get_b2(), loaded_ffn.get_b2());
 
     const auto actual = restored.forward(tokens);
     ASSERT_EQ(actual.rows(), expected.rows());

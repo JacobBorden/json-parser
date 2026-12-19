@@ -1,19 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 1 ]]; then
-    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository>" >&2
+if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && ${2-} != --bridge ) ]]; then
+    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--bridge]" >&2
     exit 2
 fi
 
 neuro_pin=a40b27d2d1fa35be7de7e1b1d68d69b44d58492f
 parser=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+parser_pin=$(git -C "$parser" rev-parse HEAD)
+export GIT_NO_LAZY_FETCH=1 LC_ALL=C
+mode=${2:-adapted}
+echo "Neuro $neuro_pin, parser $parser_pin, mode $mode"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 git -C "$1" archive "$neuro_pin" -- src tests/test_transformer_model.cpp | tar -x -C "$scratch"
+git -C "$parser" archive "$parser_pin" -- json.cpp json.h json_exception.h \
+    tests/downstream/neuro_transformer_model.cpp tests/downstream/neuro_json_bridge.hpp |
+    tar -x -C "$scratch"
 cd "$scratch"
 
-python3 - <<'PY'
+flags=(-std=c++17 -DNDEBUG -O1 -g -fopenmp -fno-omit-frame-pointer -fsanitize=address,undefined)
+if [[ $mode == --bridge ]]; then
+    # Leave Neuro's copy and cleanup paths intact. Only replace its JSON dependency.
+    cp tests/downstream/neuro_json_bridge.hpp src/utilities/json/json.hpp
+    printf '#include "../../../json_exception.h"\n' > src/utilities/json/json_exception.hpp
+    g++ "${flags[@]}" -DJsonValue=StandaloneValue -DJsonParser=StandaloneParser -c json.cpp -o parser.o
+    implementation=parser.o
+else
+    implementation=json.cpp
+    python3 - <<'PY'
 from pathlib import Path
 
 
@@ -60,12 +76,13 @@ replace_once(source, "    JsonValue matrix_json = serialize_matrix_to_json(matri
              "    JsonValue* matrix_ptr = new JsonValue(matrix_json);",
              "    auto* matrix_ptr = new JsonValue(serialize_matrix_to_json(matrix));")
 PY
+fi
 
-g++ -std=c++17 -DNDEBUG -O1 -g -fopenmp -fno-omit-frame-pointer \
-    -fsanitize=address,undefined -I"$parser" -Isrc \
-    tests/test_transformer_model.cpp "$parser/tests/downstream/neuro_transformer_model.cpp" \
+g++ "${flags[@]}" -I. -Isrc \
+    tests/test_transformer_model.cpp tests/downstream/neuro_transformer_model.cpp \
     src/transformer/{transformer_model,embedding,positional_encoding,transformer_encoder_layer,multi_head_attention,attention,transformer_ffn}.cpp \
-    src/math/extended_matrix_ops.cpp "$parser/json.cpp" \
+    src/math/extended_matrix_ops.cpp "$implementation" \
     -lgtest_main -lgtest -pthread -o transformer-tests
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
-    OMP_NUM_THREADS=2 ./transformer-tests
+    OMP_NUM_THREADS=2 ./transformer-tests --gtest_color=no | tee results.log
+grep -Fxq '[  PASSED  ] 9 tests.' results.log
