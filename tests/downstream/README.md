@@ -1,0 +1,240 @@
+# Offline Neuro vocabulary compatibility fixture
+
+This fixture compiles Neuro-Net-DLL's actual vocabulary loader against the
+standalone parser. It checks decimal-exponent token IDs and sequence length in
+both C and German numeric locales, a nested subnormal, parse errors, and an
+early return after successful parsing. It exercises the loader again after
+that return.
+
+## Run Neuro's upstream vocabulary tests
+
+From the standalone parser checkout, supply a local Neuro-Net-DLL Git
+repository that contains the pinned commit. The runner uses Bash, Git, tar,
+Python 3, GCC with OpenMP and sanitizers, GoogleTest development libraries,
+and an installed German UTF-8 numeric locale. It runs entirely offline.
+
+```sh
+bash tests/downstream/run-neuro-vocabulary.sh /path/to/Neuro-Net-DLL
+```
+
+The runner exports the pinned files into a temporary directory and first runs
+Neuro's vocabulary suite with its vendored parser. It then runs the same
+upstream test source with the adapted loader and standalone parser under
+AddressSanitizer, leak detection, and UndefinedBehaviorSanitizer. The
+standalone numeric fixture runs under the same sanitizers. Expect 17
+GoogleTest cases with each parser and nine standalone fixture checks.
+
+## Prepare the consumer manually
+
+Use a disposable copy of these files from Neuro-Net-DLL commit
+`a40b27d2d1fa35be7de7e1b1d68d69b44d58492f`:
+
+- `src/utilities/vocabulary.cpp` and `src/utilities/vocabulary.h`
+- `src/math/matrix.h`
+- `src/utilities/logger.h` and `src/utilities/timer.h`
+
+Keep the relative paths. In the copied files, change the parser header include
+in `vocabulary.h` to `"json.h"` and the exception header include in
+`vocabulary.cpp` to `"json_exception.h"`. Remove the manual cleanup block
+in `Vocabulary::load_from_json`, from the comment starting
+`// Cleanup for JsonParser::Parse` through the closing brace immediately
+before `return true;`. The standalone root `JsonValue` owns the children
+and releases the tree on success and on early returns.
+
+## Run on Linux
+
+Set `parser` to the absolute standalone checkout and `consumer` to the
+absolute copied Neuro `src/utilities` directory. Use a GCC toolchain with
+OpenMP and an installed `de_DE.utf8` or `de_DE.UTF-8` numeric locale.
+Run in a new temporary directory because the executable writes a relative
+`vocabulary-fixture.json` file.
+
+```sh
+fixture=$(mktemp -d)
+cd "$fixture"
+g++ -std=c++17 -DNDEBUG -O1 -g -fopenmp -fno-omit-frame-pointer \
+  -fsanitize=address,undefined -I"$consumer" -I"$parser" \
+  "$parser/tests/downstream/neuro_vocabulary.cpp" \
+  "$consumer/vocabulary.cpp" "$parser/json.cpp" -o neuro-vocabulary
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
+  ./neuro-vocabulary
+```
+
+For a standalone-library linkage check, replace `"$parser/json.cpp"` with the
+matching out-of-source CMake build's `libjson_parser.a` and omit the sanitizer
+flags. The expected result is nine passing checks. The fixture is an opt-in
+consumer test and uses the pinned legacy Neuro Matrix header. Full Neuro
+integration and dependency migration have separate acceptance gates.
+
+## Run Neuro's encoder-only transformer persistence tests
+
+```sh
+bash tests/downstream/run-neuro-transformer-model.sh /path/to/Neuro-Net-DLL
+```
+
+To run the same cases with Neuro's original transformer sources and manual
+cleanup paths, use the test-only ownership bridge described below.
+
+```sh
+bash tests/downstream/run-neuro-transformer-model.sh /path/to/Neuro-Net-DLL --bridge
+```
+
+Both modes export the same Neuro pin as the vocabulary runner and take the
+parser and fixture from the printed parser HEAD. Commit changes before testing.
+The default mode uses Python 3 to adapt the temporary consumer to the owning
+standalone JsonValue. The bridge mode replaces only the JSON dependency. It
+retains Neuro's matrix copies, explicit deletes and map erasures. Passing
+through the bridge still leaves direct substitution unqualified.
+
+Expect nine passes per mode under ASan, leak detection and UBSan. Five are
+upstream transformer tests. Two round trips check the exact embedding and
+all eight encoder parameter matrices, predictions and locale preservation
+in C and German numeric locales. The other two exercise a missing encoder
+matrix and a failed save to a missing directory. These offline checks use
+the pinned legacy Matrix and require an installed German UTF-8 locale.
+
+## Run Neuro's core JSON consumer tests
+
+```sh
+bash tests/downstream/run-neuro-core-json.sh /path/to/Neuro-Net-DLL
+```
+
+Supply a local Git repository containing the same pinned Neuro revision. The
+runner uses Bash, Git, tar, sed, GCC with OpenMP and sanitizers, and GoogleTest
+development libraries. It exports the pinned files to a temporary directory,
+applies the ownership adapter, and builds with C++17. The adapter replaces
+Neuro's vendored parser includes, removes manual child deletion, and transfers
+new children to the standalone parser's owning object.
+
+Expect 23 upstream cases in the C locale with AddressSanitizer, leak detection
+and UndefinedBehaviorSanitizer. They cover JSON matrix input and output,
+vocabulary-backed string input, and model serialization and reload. The runner
+uses Neuro's pinned legacy Matrix and leaves the supplied checkout untouched.
+This qualifies the selected core JSON paths. Full Neuro dependency integration
+and suite qualification are separate steps.
+
+## Exchange model and vocabulary files with unmodified Neuro
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL
+```
+
+This offline check requires Bash, Git, tar, GCC with OpenMP and sanitizers,
+GoogleTest and the German UTF-8 numeric locale. It prints both commit IDs and
+exports the same Neuro pin as above and the parser sources from the current
+Git HEAD. Uncommitted parser edits are excluded.
+
+Neuro saves a one-layer model using its own vendored JSON implementation.
+A separate executable built with the standalone parser reads and rewrites
+both the model and the vocabulary under C and German numeric locales. Only
+this executable runs under ASan, leak detection and UBSan. Neuro stays in
+the C locale and loads each pair of rewritten files in a fresh process.
+
+Expect three passing GoogleTest invocations, one save and two reloads.
+They check weights, bias, activation, persisted sequence length, token
+mapping, padding and two predictions. The parameters are exactly representable
+at six decimal places. This check covers file interchange only.
+
+### Exchange models with the ownership adapter
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL --adapted
+```
+
+This mode also requires GNU sed. It builds the unmodified Neuro consumer
+first, then applies only the production hunks of the core JSON patch to the
+temporary export. The adapted binary links the pinned standalone parser
+and runs under ASan, leak detection and UBSan. The standalone tree owns
+its children throughout save, load and vocabulary processing. The unmodified
+binary keeps its vendored parser and runs in the C locale without sanitizers.
+
+Expect nine model exchanges and two failed-load checks in separate processes.
+Unmodified Neuro saves once. In each of the C and German numeric locales, the adapted binary
+loads that model and saves a new model in a fresh directory. Both binaries
+then load the new model. Each exchange loads the original exponent-form
+vocabulary, checks predictions and verifies that the numeric locale stays
+active. No intermediate rewrite is involved. This checks migration in both
+directions for this fixture only. It does not qualify a drop-in replacement.
+
+In both numeric locales the sanitized candidate also saves and reloads a
+one-input, one-output model with no activation, weight 1 and bias 0. Input 2
+must yield 2 before and after reload. The test replaces only the saved bias
+data with `["bad"]` and requires the pinned loader's layer-zero nonnumeric
+bias error. This reaches the exception path after weights have been installed.
+A fresh load of the valid file must still work in that process. Leak detection
+runs at process exit.
+
+### Run unchanged Neuro code with a test-only ownership bridge
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL --bridge
+```
+
+This mode replaces only the JSON dependency in the temporary Neuro export.
+The model, vocabulary, legacy Matrix and upstream test sources stay unchanged.
+The runner compiles the standalone parser from the printed commit with two
+type names remapped to avoid collisions. The bridge copies parsed values into
+a separate tree and converts back for serialization. All parsing and writing
+in the bridged binary use the standalone implementation.
+
+Neuro manually deletes children in some paths and leaves the model tree
+intact in others. Each object child in the bridge points back to its map
+slot and nulls it on destruction. The parent deletes remaining children.
+This relies on the pinned code clearing maps only after manual deletion.
+The bridge supports this specific use of the API. It adds copies, cannot
+support arbitrary map mutation and provides no binary compatibility.
+
+Expect 40 upstream tests (17 vocabulary and 23 core JSON), nine vocabulary
+checks including parse failures and early returns, and the same nine
+fresh-process exchanges and two failed-load checks described above. The
+upstream tests, vocabulary checks, six bridged exchange invocations and
+both failed-load checks use ASan, leak detection and UBSan. The three
+vendored invocations remain unsanitized. A pass qualifies only these paths
+through the bridge. Keep the direct check separate.
+
+### Direct dependency check
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL --direct
+```
+
+This separate check substitutes the standalone implementation at Neuro's
+vendored header paths and enables sanitizers on the consumer too. It leaves
+the consumer code unchanged and returns a failure if the build or tests fail.
+The pinned Neuro code calls `GetObject().clear()`, while the standalone
+`GetObject()` returns a const reference. The build currently fails there.
+Enabling mutation alone is unsafe. Neuro manually deletes nested children
+that the standalone tree owns. Keep direct integration blocked until both
+the API and lifetime contracts agree.
+
+### Compare the two parsers with Neuro's unchanged JSON tests
+
+```sh
+bash tests/downstream/run-neuro-json.sh /path/to/Neuro-Net-DLL
+```
+
+This offline check runs all 48 cases in the pinned `tests/test_json.cpp`
+first with Neuro's vendored parser and then with the standalone parser
+from the printed commit. Only the header paths change in the temporary
+export. The standalone run enables ASan, leak detection and UBSan.
+No ownership bridge or model code is involved.
+
+Both runs must pass all 48 tests for the command to succeed. The direct
+check still fails `JsonLibTest.ParseErrorUnexpectedEndObject`. After a
+complete member value, the two parsers now report the same missing-brace
+reason. The standalone message also includes the position (`at line 1,
+column 16` in this case), while Neuro compares the whole message exactly.
+
+To isolate the difference in exception formatting, run a separate comparison.
+
+```sh
+bash tests/downstream/run-neuro-json.sh /path/to/Neuro-Net-DLL --neuro-errors
+```
+
+This mode replaces only the exception header in the temporary standalone
+export. A test adapter forwards the parser's reason to Neuro's vendored
+exception constructor and discards the coordinates. It does not rewrite
+messages or change the upstream tests. Expect 48 passes in each run. This
+checks the message-only contract separately from the standalone library's
+location diagnostics, which are covered by `test_error_handling`. Neither
+comparison exercises Neuro's model ownership or establishes ABI compatibility.

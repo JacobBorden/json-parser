@@ -1,0 +1,301 @@
+diff --git a/src/neural_network/neuronet.cpp b/src/neural_network/neuronet.cpp
+index a9bfe41..fbe3436 100644
+--- a/src/neural_network/neuronet.cpp
++++ b/src/neural_network/neuronet.cpp
+@@ -10,6 +10,8 @@
+  */
+
+ #include "neuronet.h"
++#include <memory>
++#include <utility>
+ #include <stdexcept> // For std::runtime_error or other exceptions if needed
+ #include <cmath>     // For std::exp and std::max
+ // #include "pch.h" // Precompiled header (if used, ensure it's appropriate for the project) - REMOVED
+@@ -18,8 +20,8 @@
+ #include <iostream>  // For std::cout (used in benchmarking)
+ #include "../utilities/logger.h"
+ #include "../utilities/timer.h" // For Timer class
+-#include "../utilities/json/json.hpp"
+-#include "../utilities/json/json_exception.hpp" // Added for JsonParseException
++#include "json.h"
++#include "json_exception.h" // Added for JsonParseException
+
+ // Define ENABLE_BENCHMARKING to enable timing of neural network operations.
+ // This can be defined in project settings or uncommented here for testing.
+@@ -754,27 +756,29 @@ int NeuroNet::NeuroNet::getLayerCount() const {
+ // Helper to create and set a number JsonValue in an object
+ // Ensures dynamic allocation for JsonValue members in objects, as per custom library's object_value map.
+ static void SetJsonNumber(JsonValue& parent_object, const std::string& key, double number_value) {
+-    JsonValue* val = new JsonValue(); // Dynamically allocate
++    auto val = std::make_unique<JsonValue>();
+     val->SetNumber(number_value);
+-    parent_object.InsertIntoObject(key, val); // InsertIntoObject stores the pointer
++    parent_object.InsertIntoObject(key, val.release()); // InsertIntoObject stores the pointer
+ }
+
+ // Helper to create and set an object JsonValue in an object
+ // Returns a pointer to the created object for further modification
+ static JsonValue* CreateJsonObjectInObject(JsonValue& parent_object, const std::string& key) {
+-    JsonValue* obj_val = new JsonValue(); // Dynamically allocate
++    auto obj_val = std::make_unique<JsonValue>();
+     obj_val->SetObject();
+-    parent_object.InsertIntoObject(key, obj_val);
+-    return obj_val;
++    auto* child = obj_val.get();
++    parent_object.InsertIntoObject(key, obj_val.release());
++    return child;
+ }
+
+ // Helper to create and set an array JsonValue in an object
+ // Returns a pointer to the created array for further modification
+ static JsonValue* CreateJsonArrayInObject(JsonValue& parent_object, const std::string& key) {
+-    JsonValue* arr_val = new JsonValue(); // Dynamically allocate
++    auto arr_val = std::make_unique<JsonValue>();
+     arr_val->SetArray();
+-    parent_object.InsertIntoObject(key, arr_val);
+-    return arr_val;
++    auto* child = arr_val.get();
++    parent_object.InsertIntoObject(key, arr_val.release());
++    return child;
+ }
+
+ std::string NeuroNet::NeuroNet::to_custom_json_string() const {
+@@ -803,9 +807,9 @@ std::string NeuroNet::NeuroNet::to_custom_json_string() const {
+         SetJsonNumber(layer_json_val, "input_size", static_cast<double>(current_layer_input_size));
+         SetJsonNumber(layer_json_val, "layer_size", static_cast<double>(layer.LayerSize()));
+
+-        JsonValue* act_str_val = new JsonValue();
++        auto act_str_val = std::make_unique<JsonValue>();
+         act_str_val->SetString(layer.get_activation_function_name());
+-        layer_json_val.InsertIntoObject("activation_function", act_str_val);
++        layer_json_val.InsertIntoObject("activation_function", act_str_val.release());
+
+         // Weights
+         JsonValue* weights_obj_ptr = CreateJsonObjectInObject(layer_json_val, "weights");
+@@ -829,41 +833,10 @@ std::string NeuroNet::NeuroNet::to_custom_json_string() const {
+             biases_data_arr_ptr->GetArray().push_back(b_val);
+         }
+
+-        layers_array_json_val_ptr->GetArray().push_back(layer_json_val);
+-    }
+-
+-    std::string result_string = root.ToString();
+-
+-    // IMPORTANT: Clean up dynamically allocated JsonValue objects.
+-    for (auto& pair : root.GetObject()) {
+-        if (pair.first == "layers") {
+-            JsonValue* layers_array = pair.second;
+-            for (JsonValue& layer_val : layers_array->GetArray()) {
+-                for (auto& layer_prop_pair : layer_val.GetObject()) {
+-                    if (layer_prop_pair.first == "weights" || layer_prop_pair.first == "biases") {
+-                        JsonValue* wb_object = layer_prop_pair.second;
+-                        for (auto& wb_prop_pair : wb_object->GetObject()) {
+-                             delete wb_prop_pair.second;
+-                        }
+-                    }
+-                    delete layer_prop_pair.second;
+-                }
+-            }
+-        } else if (pair.first == "vocabulary_config") {
+-            JsonValue* vocab_config_object = pair.second;
+-            for (auto& vocab_prop_pair : vocab_config_object->GetObject()) {
+-                delete vocab_prop_pair.second;
+-            }
+-        }
+-        delete pair.second;
++        layers_array_json_val_ptr->GetArray().push_back(std::move(layer_json_val));
+     }
+-    // Clear the root object's map to prevent double deletion if root itself is destroyed later by a caller that manages it.
+-    // However, since root is a local stack variable, its map will be cleared upon exiting scope.
+-    // The pointers in the map are what need deletion.
+-    root.GetObject().clear();
+-
+
+-    return result_string;
++    return root.ToString();
+ }
+
+
+@@ -1245,7 +1218,7 @@ std::string NeuroNet::NeuroNet::GetOutputJSON() {
+     JsonValue root_json;
+     root_json.SetObject();
+
+-    JsonValue* matrix_data_json_ptr = new JsonValue(); // Dynamically allocate
++    auto matrix_data_json_ptr = std::make_unique<JsonValue>();
+     matrix_data_json_ptr->SetArray();                 // This will be an array of arrays
+
+     for (size_t i = 0; i < output_matrix.rows(); ++i) { // Use size_t for loop
+@@ -1261,21 +1234,9 @@ std::string NeuroNet::NeuroNet::GetOutputJSON() {
+         matrix_data_json_ptr->GetArray().push_back(row_json); // Copy row_json into the main matrix data array
+     }
+
+-    root_json.InsertIntoObject("output_matrix", matrix_data_json_ptr);
++    root_json.InsertIntoObject("output_matrix", matrix_data_json_ptr.release());
+
+-    std::string output_json_string = root_json.ToString();
+-
+-    // Cleanup dynamically allocated JsonValue pointed to by matrix_data_json_ptr
+-    // The JsonValue stored in root_json.object_value["output_matrix"] is matrix_data_json_ptr
+-    // JsonValue's destructor or clear method should ideally handle this if it's designed to own its children.
+-    // Based on json.hpp, object_value stores JsonValue*, and JsonValue::SetObject clears object_value
+-    // but does not delete the pointed-to objects.
+-    // JsonValue::InsertIntoObject also doesn't manage memory of previous value if key existed.
+-    // The `save_model` function had manual cleanup. We need similar here.
+-    delete matrix_data_json_ptr; // matrix_data_json_ptr itself
+-    root_json.GetObject().clear(); // Clear the map to remove the dangling pointer entry
+-
+-    return output_json_string;
++    return root_json.ToString();
+ }
+
+ // --- NeuroNet Method Implementations ---
+@@ -1299,22 +1260,11 @@ bool NeuroNet::NeuroNet::SetStringsInput(const std::string& json_string_input, i
+     }
+
+     if (parsed_json_input.type != JsonValueType::Object) {
+-        // Cleanup for parsed_json_input if it allocated anything
+-        if (parsed_json_input.type == JsonValueType::Object) {
+-            for(auto& pair : parsed_json_input.GetObject()) delete pair.second;
+-            parsed_json_input.GetObject().clear();
+-        } else if (parsed_json_input.type == JsonValueType::Array) {
+-            // If it was an array of objects/arrays, deeper cleanup might be needed
+-            // For now, assume if not object, it's a simple type or an array of simple types
+-            // that JsonParser::Parse might not allocate deeply for, or that this path is an error anyway.
+-        }
+         throw std::runtime_error("JSON input must be an object.");
+     }
+
+     const auto& root_obj = parsed_json_input.GetObject();
+     if (root_obj.find("input_batch") == root_obj.end() || root_obj.at("input_batch")->type != JsonValueType::Array) {
+-        for(auto& pair : root_obj) delete pair.second;
+-        parsed_json_input.GetObject().clear();
+         throw std::runtime_error("JSON input must be an object with an 'input_batch' key, and its value must be an array of strings.");
+     }
+
+@@ -1324,26 +1274,11 @@ bool NeuroNet::NeuroNet::SetStringsInput(const std::string& json_string_input, i
+
+     for (const JsonValue& str_val : string_json_array) {
+         if (str_val.type != JsonValueType::String) {
+-            for(auto& pair : root_obj) delete pair.second;
+-            parsed_json_input.GetObject().clear();
+             throw std::runtime_error("All elements in 'input_batch' array must be strings.");
+         }
+         batch_sequences.push_back(str_val.GetString());
+     }
+
+-    // Cleanup parsed_json_input *before* potential throw in prepare_batch_matrix or SetInput
+-    for(auto& pair : root_obj) {
+-        // The "input_batch" key points to an array (JsonValue*). This array's internal vector
+-        // holds JsonValue objects (not pointers) if they are simple types like strings.
+-        // So, deleting pair.second (which is the JsonValue* for the array) is correct.
+-        // The JsonValue destructor for the array should handle its own vector of JsonValues.
+-        // If JsonValue stored JsonValue* in its array_value, then deeper cleanup would be needed here.
+-        // Given current Vocabulary::load_from_json cleanup, this seems consistent.
+-        delete pair.second;
+-    }
+-    parsed_json_input.GetObject().clear();
+-
+-
+     Matrix::Matrix<float> input_matrix;
+     try {
+         input_matrix = this->vocabulary.prepare_batch_matrix(batch_sequences, max_len_override, pad_to_max_in_batch_override);
+diff --git a/src/neural_network/neuronet.h b/src/neural_network/neuronet.h
+index 6ff4e4d..f98ad98 100644
+--- a/src/neural_network/neuronet.h
++++ b/src/neural_network/neuronet.h
+@@ -18,7 +18,7 @@
+
+ // Project-specific dependencies
+ #include "../math/matrix.h"
+-#include "../utilities/json/json.hpp"
++#include "json.h"
+ #include "../utilities/vocabulary.h"
+
+ // Forward declare GTest class (if it was present immediately after includes)
+diff --git a/src/utilities/vocabulary.cpp b/src/utilities/vocabulary.cpp
+index 5123195..f265894 100644
+--- a/src/utilities/vocabulary.cpp
++++ b/src/utilities/vocabulary.cpp
+@@ -3,7 +3,7 @@
+ #include <algorithm>    // For std::transform (used in to_lowercase) and std::max
+ #include <cctype>       // For std::tolower
+ #include <stdexcept>    // For std::runtime_error
+-#include "json/json_exception.hpp" // For JsonParseException
++#include "json_exception.h" // For JsonParseException
+
+ namespace NeuroNet {
+
+@@ -124,19 +124,6 @@ bool Vocabulary::load_from_json(const std::string& filepath) {
+         }
+     }
+
+-    // Cleanup for JsonParser::Parse, as it dynamically allocates members for objects
+-    // This is crucial for the custom JSON parser
+-    if (root.type == JsonValueType::Object) {
+-        for (auto& pair : root.GetObject()) {
+-            if(pair.second->type == JsonValueType::Object){
+-                 for(auto& inner_pair : pair.second->GetObject()){
+-                    delete inner_pair.second; // delete JsonValue* from inner objects
+-                 }
+-            }
+-            delete pair.second; // delete JsonValue* from root object
+-        }
+-        root.GetObject().clear();
+-    }
+     return true;
+ }
+
+diff --git a/src/utilities/vocabulary.h b/src/utilities/vocabulary.h
+index 90e0e4e..91b4053 100644
+--- a/src/utilities/vocabulary.h
++++ b/src/utilities/vocabulary.h
+@@ -4,7 +4,7 @@
+ #include <vector>
+ #include <unordered_map>
+ #include "../math/matrix.h" // For Matrix::Matrix<float>
+-#include "json/json.hpp"    // For JsonValue, JsonParser
++#include "json.h"    // For JsonValue, JsonParser
+
+ class VocabularyTest;
+
+diff --git a/tests/test_neuronet.cpp b/tests/test_neuronet.cpp
+index 24b15ea..10d6079 100644
+--- a/tests/test_neuronet.cpp
++++ b/tests/test_neuronet.cpp
+@@ -15,8 +15,8 @@
+ #include <fstream>      // For std::ofstream
+ #include <cstdio>       // For std::remove
+ #include <stdexcept>    // For std::runtime_error
+-#include "../src/utilities/json/json.hpp" // For custom JsonValue, JsonParser
+-#include "../src/utilities/json/json_exception.hpp" // For JsonParseException
++#include "json.h" // For custom JsonValue, JsonParser
++#include "json_exception.h" // For JsonParseException
+
+ // Test fixture for NeuroNet tests
+ class NeuroNetTest : public ::testing::Test {
+@@ -1493,13 +1493,6 @@ TEST(NeuroNetJSONTest, GetOutputJSON_Basic) {
+     ASSERT_EQ(cell_val.type, JsonValueType::Number);
+     EXPECT_FLOAT_EQ(static_cast<float>(cell_val.GetNumber()), 6.5f);
+
+-    // Cleanup for parsed JSON object
+-    if (output_json_val.type == JsonValueType::Object) {
+-        for (auto& pair : output_json_val.GetObject()) {
+-            delete pair.second; // Delete the JsonValue*
+-        }
+-        output_json_val.GetObject().clear(); // Clear map to remove dangling pointers
+-    }
+ }
+
+ TEST(NeuroNetJSONTest, GetOutputJSON_NoLayers) {
+@@ -1515,11 +1508,4 @@ TEST(NeuroNetJSONTest, GetOutputJSON_NoLayers) {
+     ASSERT_EQ(matrix_val->type, JsonValueType::Array);
+     ASSERT_TRUE(matrix_val->GetArray().empty()); // Expect empty array for data
+
+-    // Cleanup for parsed JSON object
+-    if (output_json_val.type == JsonValueType::Object) {
+-        for (auto& pair : output_json_val.GetObject()) {
+-            delete pair.second;
+-        }
+-        output_json_val.GetObject().clear(); // Clear map
+-    }
+ }
