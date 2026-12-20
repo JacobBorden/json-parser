@@ -17,6 +17,7 @@ class JsonValue
 {
 public:
     JsonValue() = default;
+    explicit JsonValue(JsonValueType initial_type) : type(initial_type) {}
 
     explicit JsonValue(const StandaloneValue& source) : JsonValue()
     {
@@ -78,10 +79,14 @@ public:
     }
 
     JsonValueType type = JsonValueType::Null;
+    void SetBoolean(bool value) { type = JsonValueType::Boolean; boolean = value; }
     void SetNumber(double value) { type = JsonValueType::Number; number = value; }
     void SetString(const std::string& value) { type = JsonValueType::String; string = value; }
     void SetObject() { type = JsonValueType::Object; }
     void SetArray() { type = JsonValueType::Array; }
+    bool IsObject() const { return type == JsonValueType::Object; }
+    bool IsArray() const { return type == JsonValueType::Array; }
+    bool GetBoolean() const { return boolean; }
     double GetNumber() const { return number; }
     const std::string& GetString() const { return string; }
     auto& GetArray() { return array; }

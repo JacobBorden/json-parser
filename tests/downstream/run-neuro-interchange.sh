@@ -2,8 +2,11 @@
 set -euo pipefail
 
 mode=${2-}
-if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && $mode != --direct && $mode != --adapted && $mode != --bridge ) ]]; then
-    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--direct|--adapted|--bridge]" >&2
+errors=${3-}
+if [[ $# -lt 1 || $# -gt 3 ||
+      ( $# -ge 2 && $mode != --direct && $mode != --adapted && $mode != --bridge ) ||
+      ( $# -eq 3 && ( $mode != --bridge || $errors != --neuro-errors ) ) ]]; then
+    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--direct|--adapted|--bridge [--neuro-errors]]" >&2
     exit 2
 fi
 
@@ -13,15 +16,19 @@ parser_pin=$(git -C "$fixture" rev-parse HEAD)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 export GIT_NO_LAZY_FETCH=1
-echo "Neuro $neuro_pin, parser $parser_pin"
+echo "Neuro $neuro_pin, parser $parser_pin, mode ${mode:-rewrite} $errors"
 inputs=(src)
+if [[ $errors == --neuro-errors ]]; then
+    inputs+=(tests/test_json.cpp)
+fi
 if [[ $mode == --bridge ]]; then
     inputs+=(tests/test_neuronet.cpp tests/test_vocabulary.cpp)
 fi
 git -C "$1" archive "$neuro_pin" -- "${inputs[@]}" | tar -x -C "$scratch"
-git -C "$fixture/../.." archive "$parser_pin" -- json.cpp json.h json_exception.h |
+git -C "$fixture/../.." archive "$parser_pin" -- json.cpp json.h json_exception.h tests/downstream |
     tar -x -C "$scratch"
 cd "$scratch"
+fixture="$scratch/tests/downstream"
 
 export LC_ALL=C OMP_NUM_THREADS=2
 export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
@@ -69,11 +76,21 @@ elif [[ $mode == --bridge ]]; then
     # Only replace the dependency. Compile the standalone implementation
     # separately to keep its owning types distinct from Neuro's interface.
     cp "$fixture/neuro_json_bridge.hpp" src/utilities/json/json.hpp
-    printf '#include "../../../json_exception.h"\n' > src/utilities/json/json_exception.hpp
+    upstream=(tests/test_neuronet.cpp tests/test_vocabulary.cpp)
+    if [[ $errors == --neuro-errors ]]; then
+        # Keep Neuro's exception header for the adapter in the parser export.
+        cp "$fixture/neuro_json_errors.hpp" json_exception.h
+        upstream+=(tests/test_json.cpp)
+    else
+        printf '#include "../../../json_exception.h"\n' > src/utilities/json/json_exception.hpp
+    fi
     g++ "${flags[@]}" "${sanitizers[@]}" -DJsonValue=StandaloneValue \
         -DJsonParser=StandaloneParser -c json.cpp -o parser.o
-    build_consumer bridge -I. parser.o "${sanitizers[@]}" \
-        tests/test_neuronet.cpp tests/test_vocabulary.cpp
+    build_consumer bridge -I. parser.o "${sanitizers[@]}" "${upstream[@]}"
+    if [[ $errors == --neuro-errors ]]; then
+        ./bridge --gtest_filter='JsonLibTest.*' --gtest_color=no | tee results.log
+        grep -Fxq '[  PASSED  ] 48 tests.' results.log
+    fi
 
     # Run the upstream cases without modifying their manual cleanup paths.
     filter='VocabularyTest.*:NeuroNetJSONTest.*:NeuroNetStringInputTest.*'

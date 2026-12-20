@@ -192,6 +192,24 @@ both failed-load checks use ASan, leak detection and UBSan. The three
 vendored invocations remain unsanitized. A pass qualifies only these paths
 through the bridge. Keep the direct check separate.
 
+### Check ownership and error handling together
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL --bridge --neuro-errors
+```
+
+This adds Neuro's 48 unchanged JSON tests to the same sanitized executable
+as the 40 upstream model and vocabulary tests. Both groups and the bridged
+interchange cases use the ownership bridge and the message-only exception
+adapter described below. The runner checks each group count separately and
+also requires the usual vocabulary, exchange and failed-load checks. The
+vendored controls still use Neuro's original dependency.
+
+Use plain `--bridge` to retain standalone error locations. Only the
+combined mode discards coordinates in the interchange runner. All modes
+take the parser, fixture sources, adapters and patch from the printed
+parser commit. Commit fixture changes before running.
+
 ### Direct dependency check
 
 ```sh
