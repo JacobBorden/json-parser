@@ -113,6 +113,29 @@ uses Neuro's pinned legacy Matrix and leaves the supplied checkout untouched.
 This qualifies the selected core JSON paths. Full Neuro dependency integration
 and suite qualification are separate steps.
 
+## Reload a model embedded in Neuro training metrics
+
+```sh
+bash tests/downstream/run-neuro-metrics.sh /path/to/Neuro-Net-DLL
+```
+
+This offline runner exports the same pinned Neuro revision and takes the
+parser, patches and fixture from the printed parser commit. It requires
+the core test tools above and the German UTF-8 locale. The temporary export
+uses the core ownership changes and a separate metrics patch. Neuro keeps
+a list of field pointers for manual deletion even after copying each
+generation into an array. The adapted exporter moves each generation into
+the array and transfers its children to the owning tree. The upstream
+test source stays unchanged.
+
+Expect six upstream metrics tests in C, covering generation limits, early
+stopping, repeated runs and the embedded model string. Two more tests run
+in separate directories under C and de_DE.utf8. Each checks fractional
+fitness and null metrics, extracts the saved model string, reloads it with
+Neuro and checks the exact parameters and prediction. All eight run under
+ASan, leak detection and UBSan. This checks an adapted exporter only. The
+unmodified exporter still assumes the vendored parser's ownership rules.
+
 ## Exchange model and vocabulary files with unmodified Neuro
 
 ```sh
