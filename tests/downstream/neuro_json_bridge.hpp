@@ -129,10 +129,43 @@ private:
     }
 };
 
+#ifdef NEURO_REASON_ONLY
+// Keep the complete diagnostic in the base. Only remove the exact suffix
+// the standalone exception generates for these coordinates.
+class NeuroParseError final : public JsonParseException
+{
+public:
+    explicit NeuroParseError(const JsonParseException& error)
+        : JsonParseException(error), reason(error.what())
+    {
+        const std::string suffix = JsonParseException("", GetLine(), GetColumn()).what();
+        if (reason.size() >= suffix.size() &&
+            reason.compare(reason.size() - suffix.size(), suffix.size(), suffix) == 0)
+            reason.resize(reason.size() - suffix.size());
+    }
+
+    const char* what() const noexcept override { return reason.c_str(); }
+
+private:
+    std::string reason;
+};
+#endif
+
 struct JsonParser
 {
     static JsonValue Parse(const std::string& input)
     {
+#ifdef NEURO_REASON_ONLY
+        try
+        {
+            return JsonValue(StandaloneParser::Parse(input));
+        }
+        catch (const JsonParseException& error)
+        {
+            throw NeuroParseError(error);
+        }
+#else
         return JsonValue(StandaloneParser::Parse(input));
+#endif
     }
 };

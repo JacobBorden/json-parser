@@ -76,17 +76,19 @@ elif [[ $mode == --bridge ]]; then
     # Only replace the dependency. Compile the standalone implementation
     # separately to keep its owning types distinct from Neuro's interface.
     cp "$fixture/neuro_json_bridge.hpp" src/utilities/json/json.hpp
+    printf '#include "../../../json_exception.h"\n' > src/utilities/json/json_exception.hpp
     upstream=(tests/test_neuronet.cpp tests/test_vocabulary.cpp)
+    bridge_flags=()
     if [[ $errors == --neuro-errors ]]; then
-        # Keep Neuro's exception header for the adapter in the parser export.
-        cp "$fixture/neuro_json_errors.hpp" json_exception.h
+        bridge_flags+=(-DNEURO_REASON_ONLY)
         upstream+=(tests/test_json.cpp)
-    else
-        printf '#include "../../../json_exception.h"\n' > src/utilities/json/json_exception.hpp
     fi
     g++ "${flags[@]}" "${sanitizers[@]}" -DJsonValue=StandaloneValue \
         -DJsonParser=StandaloneParser -c json.cpp -o parser.o
-    build_consumer bridge -I. parser.o "${sanitizers[@]}" "${upstream[@]}"
+    build_consumer bridge -I. parser.o "${sanitizers[@]}" "${bridge_flags[@]}" \
+        "$fixture/neuro_bridge_errors.cpp" "${upstream[@]}"
+    ./bridge --gtest_filter='NeuroBridgeErrors.*' --gtest_color=no | tee results.log
+    grep -Fxq '[  PASSED  ] 3 tests.' results.log
     if [[ $errors == --neuro-errors ]]; then
         ./bridge --gtest_filter='JsonLibTest.*' --gtest_color=no | tee results.log
         grep -Fxq '[  PASSED  ] 48 tests.' results.log
@@ -98,7 +100,7 @@ elif [[ $mode == --bridge ]]; then
     ./bridge --gtest_filter="$filter" --gtest_color=no | tee results.log
     grep -Fxq '[  PASSED  ] 40 tests.' results.log
 
-    g++ "${flags[@]}" "${sanitizers[@]}" -fopenmp -I. -Isrc/utilities \
+    g++ "${flags[@]}" "${sanitizers[@]}" "${bridge_flags[@]}" -fopenmp -I. -Isrc/utilities \
         "$fixture/neuro_vocabulary.cpp" src/utilities/vocabulary.cpp parser.o -o vocabulary
     ./vocabulary
     candidate=bridge
