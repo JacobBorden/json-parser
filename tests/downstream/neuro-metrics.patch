@@ -1,0 +1,105 @@
+--- a/src/optimization/genetic_algorithm.cpp
++++ b/src/optimization/genetic_algorithm.cpp
+@@ -10,4 +10,6 @@
+
+ #include "genetic_algorithm.h"
++#include <memory>
++#include <utility>
+ #include <iostream>  // For potential debugging output (e.g., during run_evolution)
+ #include "../utilities/logger.h"
+@@ -536,10 +538,8 @@
+         JsonValue error_json;
+         error_json.SetObject();
+-        JsonValue* error_msg = new JsonValue();
++        auto error_msg = std::make_unique<JsonValue>();
+         error_msg->SetString("Best individual was not properly configured or found.");
+-        error_json.InsertIntoObject("error", error_msg);
++        error_json.InsertIntoObject("error", error_msg.release());
+         this->current_run_metrics_.best_model_architecture_params_custom_json_string = error_json.ToString();
+-        // Cleanup for error_json, as InsertIntoObject doesn't mean root owns it in terms of deletion by destructor
+-        delete error_msg;
+     }
+     this->current_run_metrics_.overall_best_fitness = this->best_fitness_score_;
+@@ -592,25 +592,18 @@
+     root.SetObject();
+
+-    // Pointers to dynamically allocated JsonValues for cleanup
+-    std::vector<JsonValue*> allocated_values;
+-
+-    auto add_string_to_obj = [&](JsonValue& obj, const std::string& key, const std::string& val_str) {
+-        JsonValue* str_val = new JsonValue();
+-        str_val->SetString(val_str);
+-        obj.InsertIntoObject(key, str_val);
+-        allocated_values.push_back(str_val);
++    auto add_string_to_obj = [](JsonValue& obj, const std::string& key, const std::string& value) {
++        auto child = std::make_unique<JsonValue>();
++        child->SetString(value);
++        obj.InsertIntoObject(key, child.release());
+     };
+
+-    auto add_number_to_obj = [&](JsonValue& obj, const std::string& key, double val_num) {
+-        JsonValue* num_val = new JsonValue();
+-        num_val->SetNumber(val_num);
+-        obj.InsertIntoObject(key, num_val);
+-        allocated_values.push_back(num_val);
++    auto add_number_to_obj = [](JsonValue& obj, const std::string& key, double value) {
++        auto child = std::make_unique<JsonValue>();
++        child->SetNumber(value);
++        obj.InsertIntoObject(key, child.release());
+     };
+
+-    auto add_null_to_obj = [&](JsonValue& obj, const std::string& key) {
+-        JsonValue* null_val = new JsonValue(JsonValueType::Null);
+-        obj.InsertIntoObject(key, null_val);
+-        allocated_values.push_back(null_val);
++    auto add_null_to_obj = [](JsonValue& obj, const std::string& key) {
++        obj.InsertIntoObject(key, new JsonValue(JsonValueType::Null));
+     };
+
+@@ -621,16 +614,7 @@
+     add_string_to_obj(root, "best_model_architecture_params_custom_json_string", current_run_metrics_.best_model_architecture_params_custom_json_string);
+
+-    JsonValue* gen_data_array_val = new JsonValue();
+-    gen_data_array_val->SetArray();
+-    root.InsertIntoObject("generation_data", gen_data_array_val);
+-    allocated_values.push_back(gen_data_array_val);
+-
++    auto generations = std::make_unique<JsonValue>(JsonValueType::Array);
+     for (const auto& gen_metric : current_run_metrics_.generation_data) {
+-        JsonValue gen_metric_obj; // This is a stack object, its members if they are pointers need care
+-        gen_metric_obj.SetObject();
+-
+-        // Note: gen_metric_obj now holds pointers. If gen_metric_obj is copied into an array by value,
+-        // these pointers are copied. The lifetime of these pointed-to values must exceed gen_metric_obj
+-        // if it's temporary. Here, they are added to allocated_values for later cleanup.
++        JsonValue gen_metric_obj(JsonValueType::Object);
+         add_number_to_obj(gen_metric_obj, "generation_number", static_cast<double>(gen_metric.generation_number));
+         add_number_to_obj(gen_metric_obj, "average_fitness", gen_metric.average_fitness);
+@@ -649,6 +633,7 @@
+         }
+
+-        gen_data_array_val->GetArray().push_back(gen_metric_obj); // Pushes a copy; pointers inside are to heap.
+-    }
++        generations->GetArray().push_back(std::move(gen_metric_obj));
++    }
++    root.InsertIntoObject("generation_data", generations.release());
+
+     try {
+@@ -661,17 +646,3 @@
+
+     file.close();
+-
+-    // Cleanup dynamically allocated JsonValues
+-    // For JsonValues directly inserted into root or into objects owned by root (like gen_metric_obj fields)
+-    for (JsonValue* val_ptr : allocated_values) {
+-        delete val_ptr;
+-    }
+-    // The JsonValue objects themselves within gen_data_array_val->GetArray() are copied by value.
+-    // However, the map *within* those JsonValue objects (if they are objects) stores pointers.
+-    // The cleanup for allocated_values handles all JsonValues that were new'ed for fields.
+-    // The `JsonValue gen_metric_obj` was stack allocated, but its members were heap and added to allocated_values.
+-    // When `gen_metric_obj` is pushed into `gen_data_array_val->GetArray()`, a copy is made.
+-    // This copy includes copies of the pointers. This is the tricky part of the custom JSON lib.
+-    // The current cleanup relies on `allocated_values` tracking all `new` calls.
+-    // The `root.GetObject().clear()` is not necessary as root is local.
+ }
