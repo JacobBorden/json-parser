@@ -133,8 +133,29 @@ stopping, repeated runs and the embedded model string. Two more tests run
 in separate directories under C and de_DE.utf8. Each checks fractional
 fitness and null metrics, extracts the saved model string, reloads it with
 Neuro and checks the exact parameters and prediction. All eight run under
-ASan, leak detection and UBSan. This checks an adapted exporter only. The
-unmodified exporter still assumes the vendored parser's ownership rules.
+ASan, leak detection and UBSan.
+
+To exercise the same eight checks with Neuro's original exporter, run
+
+```sh
+bash tests/downstream/run-neuro-metrics.sh /path/to/Neuro-Net-DLL --bridge
+```
+
+Only the JSON dependency changes in this temporary Neuro export. The
+metrics writer deletes its generation array before deleting the individual
+fields it saved in a separate list. The default bridge would already have
+destroyed the original fields when each local generation went out of scope.
+
+For this executable alone, the bridge borrows the fields of objects built
+by the caller. Copies retain the same pointers and Neuro must keep them
+alive through serialization and delete them exactly once. Objects returned
+by parsing still own their fields and make independent copies. Two extra
+tests check field lifetimes across generation copies and the ownership of
+parsed and constructed objects after a swap.
+
+This assumes the pinned exporter keeps parsed and caller-built maps
+separate. It does not cover arbitrary map edits, cleanup after allocation
+failure or direct substitution of the standalone parser.
 
 ## Exchange model and vocabulary files with unmodified Neuro
 

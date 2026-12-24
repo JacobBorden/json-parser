@@ -5,9 +5,42 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
+
+#ifdef NEURO_METRICS_CALLER_OWNED
+TEST(NeuroMetricsOwnership, CopiedGenerationBorrowsFields)
+{
+    JsonValue fitness;
+    fitness.SetNumber(0.25);
+    {
+        std::vector<JsonValue> generations;
+        {
+            JsonValue generation(JsonValueType::Object);
+            generation.InsertIntoObject("fitness", &fitness);
+            generations.push_back(generation);
+        }
+        EXPECT_EQ(generations.front().GetObject().at("fitness"), &fitness);
+    }
+    EXPECT_DOUBLE_EQ(fitness.GetNumber(), 0.25);
+}
+
+TEST(NeuroMetricsOwnership, ParsedAndConstructedMapsKeepTheirOwnershipOnSwap)
+{
+    JsonValue field;
+    field.SetNumber(0.5);
+    JsonValue constructed(JsonValueType::Object);
+    constructed.InsertIntoObject("fitness", &field);
+    auto parsed = JsonParser::Parse(R"({"fitness":0.25})");
+    auto copy = parsed;
+    std::swap(constructed, parsed);
+    EXPECT_EQ(parsed.GetObject().at("fitness"), &field);
+    constructed.GetObject().at("fitness")->SetNumber(0.75);
+    EXPECT_DOUBLE_EQ(copy.GetObject().at("fitness")->GetNumber(), 0.25);
+}
+#endif
 
 TEST(NeuroMetrics, ReloadEmbeddedModel)
 {

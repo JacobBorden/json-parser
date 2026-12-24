@@ -21,6 +21,9 @@ public:
 
     explicit JsonValue(const StandaloneValue& source) : JsonValue()
     {
+        // Parsed children always belong to the bridge, even when the
+        // exporter is responsible for fields it constructs itself.
+        owns_fields = true;
         type = source.type;
         switch (type)
         {
@@ -47,6 +50,13 @@ public:
         boolean = other.boolean;
         string = other.string;
         array = other.array;
+        owns_fields = other.owns_fields;
+        if (!owns_fields)
+        {
+            // The metrics writer retains the original pointers for cleanup.
+            object = other.object;
+            return;
+        }
         for (const auto& entry : other.object)
             if (entry.second)
                 InsertIntoObject(entry.first, new JsonValue(*entry.second));
@@ -63,12 +73,19 @@ public:
     {
         if (parent_slot)
             *parent_slot = nullptr;
-        for (const auto& entry : object)
-            delete entry.second;
+        if (owns_fields)
+            for (const auto& entry : object)
+                delete entry.second;
     }
 
     void InsertIntoObject(const std::string& key, JsonValue* child)
     {
+        if (!owns_fields)
+        {
+            // A borrowed child can outlive this map. Never bind a parent slot.
+            object[key] = child;
+            return;
+        }
         std::unique_ptr<JsonValue> incoming(child);
         auto& slot = object[key];
         delete slot;
@@ -96,6 +113,11 @@ public:
     std::string ToString() const { return ToStandalone().ToString(); }
 
 private:
+#ifdef NEURO_METRICS_CALLER_OWNED
+    bool owns_fields = false;
+#else
+    bool owns_fields = true;
+#endif
     JsonValue** parent_slot = nullptr;
     double number = 0;
     bool boolean = false;
@@ -111,6 +133,7 @@ private:
         std::swap(boolean, other.boolean);
         string.swap(other.string);
         array.swap(other.array);
+        std::swap(owns_fields, other.owns_fields);
         object.swap(other.object);
     }
 
