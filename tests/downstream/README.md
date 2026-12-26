@@ -129,13 +129,17 @@ the array and transfers its children to the owning tree. The upstream
 test source stays unchanged.
 
 Expect six upstream metrics tests in C, covering generation limits, early
-stopping, repeated runs and the embedded model string. Two more tests run
-in separate directories under C and de_DE.utf8. Each checks fractional
-fitness and null metrics, extracts the saved model string, reloads it with
-Neuro and checks the exact parameters and prediction. All eight run under
-ASan, leak detection and UBSan.
+stopping, repeated runs and the embedded model string. Two more cases run
+in each of the C and de_DE.utf8 locales in separate temporary directories.
+One runs zero generations with a zero-layer network. It checks that the fitness
+callback never runs, the generation list stays empty and the lowest finite
+double survives export. It then parses the embedded JSON separately to
+verify Neuro's exact error after cleanup. The other checks fractional fitness
+and null metrics, reloads the embedded model with Neuro and checks its exact
+parameters and prediction. All ten checks run under ASan, leak detection
+and UBSan.
 
-To exercise the same eight checks with Neuro's original exporter, run
+To exercise the same ten checks with Neuro's original exporter, run
 
 ```sh
 bash tests/downstream/run-neuro-metrics.sh /path/to/Neuro-Net-DLL --bridge

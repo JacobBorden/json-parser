@@ -54,11 +54,11 @@ if [[ $mode == --bridge ]]; then
 fi
 
 for locale in C de_DE.utf8; do
-    echo "Reloading embedded model with LC_NUMERIC=$locale"
+    echo "Checking embedded model and error with LC_NUMERIC=$locale"
     mkdir "$locale"
     (
         cd "$locale"
-        LC_ALL="$locale" ../metrics-tests --gtest_filter=NeuroMetrics.ReloadEmbeddedModel --gtest_color=no | tee results.log
-        grep -Fxq '[  PASSED  ] 1 test.' results.log
+        LC_ALL="$locale" ../metrics-tests --gtest_filter='NeuroMetrics.*' --gtest_color=no | tee results.log
+        grep -Fxq '[  PASSED  ] 2 tests.' results.log
     )
 done

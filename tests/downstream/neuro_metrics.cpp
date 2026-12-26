@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,15 +43,66 @@ TEST(NeuroMetricsOwnership, ParsedAndConstructedMapsKeepTheirOwnershipOnSwap)
 }
 #endif
 
-TEST(NeuroMetrics, ReloadEmbeddedModel)
+class NeuroMetrics : public ::testing::Test
 {
-    // The runner starts a separate process for each numeric locale.
-    const char* requested = std::getenv("LC_ALL");
-    ASSERT_NE(requested, nullptr);
-    const std::string locale = requested;
-    ASSERT_NE(std::setlocale(LC_NUMERIC, requested), nullptr);
-    ASSERT_STREQ(std::localeconv()->decimal_point, locale == "C" ? "." : ",");
+protected:
+    void SetUp() override
+    {
+        // The runner starts a separate process for each numeric locale.
+        const char* requested = std::getenv("LC_ALL");
+        ASSERT_NE(requested, nullptr);
+        locale = requested;
+        ASSERT_NE(std::setlocale(LC_NUMERIC, requested), nullptr);
+        ASSERT_STREQ(std::localeconv()->decimal_point, locale == "C" ? "." : ",");
+    }
 
+    void TearDown() override
+    {
+        EXPECT_EQ(locale, std::setlocale(LC_NUMERIC, nullptr));
+    }
+
+private:
+    std::string locale;
+};
+
+TEST_F(NeuroMetrics, UnconfiguredModelError)
+{
+    NeuroNet::NeuroNet shape;
+    ASSERT_EQ(shape.getLayerCount(), 0);
+    Optimization::GeneticAlgorithm ga(1, 0.0, 0.0, 0, shape);
+    int calls = 0;
+    ga.run_evolution(0, [&](NeuroNet::NeuroNet&) {
+        ++calls;
+        return 1.0;
+    });
+    EXPECT_EQ(calls, 0);
+
+    // Neuro has already destroyed the temporary error object and its child.
+    ga.export_training_metrics_json("unconfigured.json");
+    std::ifstream file("unconfigured.json");
+    ASSERT_TRUE(file);
+    const std::string content{std::istreambuf_iterator<char>(file), {}};
+    const auto metrics = JsonParser::Parse(content);
+    ASSERT_TRUE(metrics.IsObject());
+    const auto& fields = metrics.GetObject();
+    ASSERT_EQ(fields.at("total_generations")->type, JsonValueType::Number);
+    EXPECT_EQ(fields.at("total_generations")->GetNumber(), 0.0);
+    ASSERT_TRUE(fields.at("generation_data")->IsArray());
+    EXPECT_TRUE(fields.at("generation_data")->GetArray().empty());
+    ASSERT_EQ(fields.at("overall_best_fitness")->type, JsonValueType::Number);
+    EXPECT_EQ(fields.at("overall_best_fitness")->GetNumber(), std::numeric_limits<double>::lowest());
+
+    const auto* embedded = fields.at("best_model_architecture_params_custom_json_string");
+    ASSERT_EQ(embedded->type, JsonValueType::String);
+    const auto model = JsonParser::Parse(embedded->GetString());
+    ASSERT_TRUE(model.IsObject());
+    const auto* error = model.GetObject().at("error");
+    ASSERT_EQ(error->type, JsonValueType::String);
+    EXPECT_EQ(error->GetString(), "Best individual was not properly configured or found.");
+}
+
+TEST_F(NeuroMetrics, ReloadEmbeddedModel)
+{
     NeuroNet::NeuroNet shape;
     shape.SetInputSize(1);
     shape.ResizeNeuroNet(1);
@@ -101,7 +153,6 @@ TEST(NeuroMetrics, ReloadEmbeddedModel)
     ASSERT_EQ(output.rows(), 1);
     ASSERT_EQ(output.cols(), 1);
     EXPECT_FLOAT_EQ(output[0][0], 2.375f);
-    EXPECT_EQ(locale, std::setlocale(LC_NUMERIC, nullptr));
 }
 
 } // namespace
