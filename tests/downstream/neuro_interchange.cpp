@@ -1,9 +1,11 @@
 #include "neural_network/neuronet.h"
 #include <gtest/gtest.h>
 #include <clocale>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -85,6 +87,65 @@ TEST_F(NeuroInterchange, Reload)
     EXPECT_EQ(model.getVocabulary().get_max_sequence_length(), 3);
     ASSERT_TRUE(model.LoadVocabulary("vocabulary.json"));
     CheckPredictions(model);
+}
+
+TEST_F(NeuroInterchange, SubnormalParameters)
+{
+    // Write the tokens directly. Six-place serialization would erase both.
+    const std::string prefix = R"({"input_size":1,"layer_count":1,"layers":[{
+        "input_size":1,"layer_size":1,"activation_function":"None",
+        "weights":{"rows":1,"cols":1,"data":[1.401298464324817e-45]},
+        "biases":{"rows":1,"cols":1,"data":[
+)";
+    const auto write_model = [](const std::string& content) {
+        std::ofstream file("tiny.json");
+        file << content;
+        file.close();
+        return static_cast<bool>(file);
+    };
+
+    for (const std::string bias : {"2e-325", "1e309"})
+    {
+        SCOPED_TRACE(bias);
+        ASSERT_TRUE(write_model(prefix + bias + "]}}]}"));
+        try
+        {
+            NeuroNet::NeuroNet::load_model("tiny.json");
+            FAIL() << "Accepted an out-of-range bias";
+        }
+        catch (const std::runtime_error& error)
+        {
+            std::string expected = "Failed to parse JSON from model file: tiny.json\nErrors: Number out of range";
+#ifndef NEURO_REASON_ONLY
+            expected += " at line 5, column " + std::to_string(bias.size() + 1);
+#endif
+            EXPECT_EQ(error.what(), expected);
+        }
+    }
+
+    // Reload in the same process. The bias is nonzero until Neuro narrows it.
+    const auto content = prefix + "-4.9406564584124654e-324]}}]}";
+    const auto root = JsonParser::Parse(content);
+    const auto& first = root.GetObject().at("layers")->GetArray().at(0);
+    const auto& data = first.GetObject().at("biases")->GetObject().at("data")->GetArray();
+    EXPECT_EQ(data.at(0).GetNumber(), -std::numeric_limits<double>::denorm_min());
+    ASSERT_TRUE(write_model(content));
+    auto model = NeuroNet::NeuroNet::load_model("tiny.json");
+    const auto& layer = model.getLayer(0);
+    EXPECT_EQ(layer.get_weights().WeightsVector, std::vector<float>{std::numeric_limits<float>::denorm_min()});
+    const auto values = layer.get_biases().BiasVector;
+    ASSERT_EQ(values.size(), 1u);
+    EXPECT_EQ(values.front(), 0.0f);
+    EXPECT_TRUE(std::signbit(values.front()));
+
+    // Scaling the smallest binary32 subnormal by 2^23 gives the smallest normal.
+    Matrix::Matrix<float> input(1, 1);
+    input[0][0] = 0x1p23f;
+    ASSERT_TRUE(model.SetInput(input));
+    auto output = model.GetOutput();
+    ASSERT_EQ(output.rows(), 1);
+    ASSERT_EQ(output.cols(), 1);
+    EXPECT_EQ(output[0][0], std::numeric_limits<float>::min());
 }
 
 void CheckIdentityModel(NeuroNet::NeuroNet& model)

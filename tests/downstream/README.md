@@ -196,7 +196,8 @@ and runs under ASan, leak detection and UBSan. The standalone tree owns
 its children throughout save, load and vocabulary processing. The unmodified
 binary keeps its vendored parser and runs in the C locale without sanitizers.
 
-Expect nine model exchanges and two failed-load checks in separate processes.
+Expect nine model exchanges, two failed-load checks and two subnormal
+parameter checks in separate processes.
 Unmodified Neuro saves once. In each of the C and German numeric locales, the adapted binary
 loads that model and saves a new model in a fresh directory. Both binaries
 then load the new model. Each exchange loads the original exponent-form
@@ -211,6 +212,14 @@ data with `["bad"]` and requires the pinned loader's layer-zero nonnumeric
 bias error. This reaches the exception path after weights have been installed.
 A fresh load of the valid file must still work in that process. Leak detection
 runs at process exit.
+
+In each locale, the parameter test writes exponent tokens directly to a
+one-layer model file. The loader must wrap both underflow to zero and
+overflow as number range errors, then load a valid file at the same path.
+The smallest binary32 subnormal weight times `2^23` must produce the smallest
+normal float. The negative minimum binary64 subnormal is nonzero in the
+parser and becomes negative zero in Neuro's float bias. This tests loading
+only. Saving with six fractional digits would round both parameters to zero.
 
 ### Run unchanged Neuro code with a test-only ownership bridge
 
@@ -234,10 +243,11 @@ support arbitrary map mutation and provides no binary compatibility.
 
 Expect 40 upstream tests (17 vocabulary and 23 core JSON), nine vocabulary
 checks including parse failures and early returns, and the same nine
-fresh-process exchanges and two failed-load checks described above. The
-upstream tests, vocabulary checks, six bridged exchange invocations and
-both failed-load checks use ASan, leak detection and UBSan. The three
-vendored invocations remain unsanitized. A pass qualifies only these paths
+fresh-process exchanges, two failed-load checks and two subnormal parameter
+checks described above. The upstream tests, vocabulary checks, six bridged
+exchange invocations and all four parameter and recovery checks use ASan,
+leak detection and UBSan. The three vendored invocations remain
+unsanitized. A pass qualifies only these paths
 through the bridge. Keep the direct check separate.
 
 ### Check ownership and error handling together
