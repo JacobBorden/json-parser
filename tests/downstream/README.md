@@ -278,6 +278,28 @@ The JSON-only comparison below still tests a separate header replacement.
 All interchange modes take the parser, fixtures and patch from the printed
 parser commit. Commit fixture changes before running.
 
+### Isolate model loading without copying the JSON tree
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL --load-only
+```
+
+This mode uses GNU sed to add a mutable `GetObject()` overload forwarding
+to `GetObJect()` in the temporary standalone header. Unrelated cleanup
+code needs it to compile. Neuro sources stay unchanged. The model loader
+reads the standalone tree directly and leaves destruction to the parser.
+There is no ownership bridge or diagnostic translation.
+
+Expect one unsanitized save by vendored Neuro in C and four sanitized
+loader checks. In C and de_DE.utf8, reload the saved model, check its
+parameters and sequence length, then feed the numeric row [25, 0, 1]
+and require the prediction 13.625. Each locale also runs the subnormal
+parameter and range-error recovery case above.
+
+The overload alone cannot make manual deletion safe. The loader binary
+must skip saving, vocabulary loading and string input. Keep the separate
+`--direct` check below as the test of the unmodified parser API.
+
 ### Direct dependency check
 
 ```sh

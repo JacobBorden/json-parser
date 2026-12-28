@@ -4,9 +4,9 @@ set -euo pipefail
 mode=${2-}
 errors=${3-}
 if [[ $# -lt 1 || $# -gt 3 ||
-      ( $# -ge 2 && $mode != --direct && $mode != --adapted && $mode != --bridge ) ||
+      ( $# -ge 2 && $mode != --direct && $mode != --load-only && $mode != --adapted && $mode != --bridge ) ||
       ( $# -eq 3 && ( $mode != --bridge || $errors != --neuro-errors ) ) ]]; then
-    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--direct|--adapted|--bridge [--neuro-errors]]" >&2
+    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--direct|--load-only|--adapted|--bridge [--neuro-errors]]" >&2
     exit 2
 fi
 
@@ -42,13 +42,21 @@ build_consumer() {
         "$@" -lgtest_main -lgtest -pthread -o "$output"
 }
 
-if [[ $mode == --direct ]]; then
+if [[ $mode != --direct ]]; then
+    build_consumer consumer src/utilities/json/json.cpp
+fi
+if [[ $mode == --direct || $mode == --load-only ]]; then
     # Replace only the vendored dependency, preserving Neuro's include paths.
     printf '#include "../../../json.h"\n' > src/utilities/json/json.hpp
     printf '#include "../../../json_exception.h"\n' > src/utilities/json/json_exception.hpp
-    build_consumer consumer json.cpp "${sanitizers[@]}"
-else
-    build_consumer consumer src/utilities/json/json.cpp
+    if [[ $mode == --direct ]]; then
+        build_consumer consumer json.cpp "${sanitizers[@]}"
+    else
+        # Unused cleanup paths need a mutable accessor to compile. The loader
+        # keeps the standalone tree intact. Never call manual cleanup here.
+        sed -i '/&GetObJect()/a\    auto& GetObject() { return GetObJect(); }' json.h
+        build_consumer loader -DNEURO_LOAD_ONLY json.cpp "${sanitizers[@]}"
+    fi
 fi
 
 cat > vocabulary.json <<'JSON'
@@ -65,6 +73,15 @@ run_case() {
     LC_ALL="$3" "$scratch/$1" --gtest_filter="NeuroInterchange.$2" --gtest_color=no | tee results.log
     grep -Fxq '[  PASSED  ] 1 test.' results.log
 }
+
+if [[ $mode == --load-only ]]; then
+    run_case consumer Save C
+    for locale in C de_DE.utf8; do
+        run_case loader Reload "$locale"
+        run_case loader SubnormalParameters "$locale"
+    done
+    exit 0
+fi
 
 if [[ $mode == --adapted ]]; then
     # The vendored binary is complete. Adapt only the disposable production sources.

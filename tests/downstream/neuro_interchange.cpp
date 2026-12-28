@@ -85,8 +85,22 @@ TEST_F(NeuroInterchange, Reload)
     EXPECT_EQ(layer.get_biases().BiasVector, biases);
     // Check the persisted setting before loading vocabulary can overwrite it.
     EXPECT_EQ(model.getVocabulary().get_max_sequence_length(), 3);
+#ifdef NEURO_LOAD_ONLY
+    // Feed the padded row directly. Vocabulary and string input perform
+    // manual cleanup that conflicts with the standalone tree's ownership.
+    Matrix::Matrix<float> input(1, 3);
+    input[0][0] = 25.0f;
+    input[0][1] = 0.0f;
+    input[0][2] = 1.0f;
+    ASSERT_TRUE(model.SetInput(input));
+    auto output = model.GetOutput();
+    ASSERT_EQ(output.rows(), 1);
+    ASSERT_EQ(output.cols(), 1);
+    EXPECT_FLOAT_EQ(output[0][0], 13.625f);
+#else
     ASSERT_TRUE(model.LoadVocabulary("vocabulary.json"));
     CheckPredictions(model);
+#endif
 }
 
 TEST_F(NeuroInterchange, SubnormalParameters)
