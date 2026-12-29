@@ -15,6 +15,7 @@ namespace {
 const std::vector<float> weights{0.5f, -0.25f, 1.25f};
 const std::vector<float> biases{-0.125f};
 
+#ifndef NEURO_LOAD_ONLY
 void CheckOutput(NeuroNet::NeuroNet& model, const char* input, float expected)
 {
     ASSERT_TRUE(model.SetStringsInput(input));
@@ -37,6 +38,7 @@ void CheckPredictions(NeuroNet::NeuroNet& model)
     CheckOutput(model, R"({"input_batch":["Hello missing"]})", 13.625f);
     CheckOutput(model, R"({"input_batch":["hello hello"]})", 7.375f);
 }
+#endif
 
 class NeuroInterchange : public ::testing::Test
 {
@@ -58,6 +60,7 @@ protected:
     std::string numeric_locale;
 };
 
+#ifndef NEURO_LOAD_ONLY
 TEST_F(NeuroInterchange, Save)
 {
     NeuroNet::NeuroNet model;
@@ -72,6 +75,7 @@ TEST_F(NeuroInterchange, Save)
     ASSERT_NO_FATAL_FAILURE(CheckPredictions(model));
     ASSERT_TRUE(model.save_model("model.json"));
 }
+#endif
 
 TEST_F(NeuroInterchange, Reload)
 {
@@ -183,6 +187,17 @@ void CheckIdentityModel(NeuroNet::NeuroNet& model)
 
 TEST_F(NeuroInterchange, InvalidBiasAfterWeights)
 {
+#ifdef NEURO_LOAD_ONLY
+    // Neuro's writer manually deletes children. Supply its identity model
+    // as JSON so only the owning loader runs in this binary.
+    std::ofstream identity("identity.json");
+    identity << R"({"input_size":1,"layer_count":1,"layers":[{
+        "input_size":1,"layer_size":1,"activation_function":"None",
+        "weights":{"rows":1,"cols":1,"data":[1]},
+        "biases":{"rows":1,"cols":1,"data":[0]}}]})";
+    identity.close();
+    ASSERT_TRUE(identity);
+#else
     NeuroNet::NeuroNet model;
     model.SetInputSize(1);
     model.ResizeNeuroNet(1);
@@ -193,6 +208,7 @@ TEST_F(NeuroInterchange, InvalidBiasAfterWeights)
     ASSERT_TRUE(layer.SetBiases({1, {0.0f}}));
     ASSERT_NO_FATAL_FAILURE(CheckIdentityModel(model));
     ASSERT_TRUE(model.save_model("identity.json"));
+#endif
 
     auto loaded = NeuroNet::NeuroNet::load_model("identity.json");
     ASSERT_NO_FATAL_FAILURE(CheckIdentityModel(loaded));

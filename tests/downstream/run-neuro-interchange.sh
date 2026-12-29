@@ -78,6 +78,7 @@ if [[ $mode == --load-only ]]; then
     run_case consumer Save C
     for locale in C de_DE.utf8; do
         run_case loader Reload "$locale"
+        run_case loader InvalidBiasAfterWeights "$locale"
         run_case loader SubnormalParameters "$locale"
     done
     exit 0

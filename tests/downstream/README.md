@@ -290,11 +290,14 @@ code needs it to compile. Neuro sources stay unchanged. The model loader
 reads the standalone tree directly and leaves destruction to the parser.
 There is no ownership bridge or diagnostic translation.
 
-Expect one unsanitized save by vendored Neuro in C and four sanitized
+Expect one unsanitized save by vendored Neuro in C and six sanitized
 loader checks. In C and de_DE.utf8, reload the saved model, check its
 parameters and sequence length, then feed the numeric row [25, 0, 1]
 and require the prediction 13.625. Each locale also runs the subnormal
-parameter and range-error recovery case above.
+parameter and range-error recovery case above. For the invalid-bias check,
+the fixture writes the identity model directly as JSON. The loader must
+reject the nonnumeric bias after installing weights, then reload the valid
+model and predict 2 for input 2 in the same process.
 
 The overload alone cannot make manual deletion safe. The loader binary
 must skip saving, vocabulary loading and string input. Keep the separate
