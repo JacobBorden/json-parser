@@ -7,6 +7,9 @@ void CheckError(const std::string& json, const std::string& expected_reason, siz
         JsonParser::Parse(json);
         throw std::runtime_error("Expected parse exception for JSON:\n" + json);
     } catch (const JsonParseException& e) {
+        if (e.GetReason() != expected_reason) {
+            throw std::runtime_error("Reason mismatch: " + e.GetReason());
+        }
         if (e.GetLine() != expected_line || e.GetColumn() != expected_col) {
             std::cerr << "FAILED: " << e.what() << "\n";
             std::cerr << "Expected line " << expected_line << " col " << expected_col << " but got line " << e.GetLine() << " col " << e.GetColumn() << "\n";
@@ -23,6 +26,14 @@ void CheckError(const std::string& json, const std::string& expected_reason, siz
 
 int main() {
     try {
+        const std::string reason = "Failure at line 12, column 34";
+        const JsonParseException unlocated(reason);
+        const JsonParseException located(reason, 12, 34);
+        if (unlocated.GetReason() != reason || unlocated.what() != reason ||
+            located.GetReason() != reason || located.what() != reason + " at line 12, column 34" ||
+            !JsonParseException("", 1, 1).GetReason().empty()) {
+            throw std::runtime_error("Reason must preserve the original message");
+        }
         CheckError("{\n  \"a\": 1,\n  \"b\": \n}", "Expected number", 4, 1);
         CheckError("{\n  \"a\": 1\n  \"b\": 2\n}", "Expected ',' or '}' while parsing object", 3, 3);
         CheckError(R"({"a":1,})", "Expected object key", 1, 8);

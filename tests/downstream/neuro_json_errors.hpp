@@ -1,17 +1,30 @@
 #pragma once
-#include <cstddef>
 
-// Test-only replacement for json_exception.h in the exported parser.
-// Keep Neuro's original what() implementation and pass through every reason.
-#define JsonParseException NeuroParseException
-#include "src/utilities/json/json_exception.hpp"
-#undef JsonParseException
-
-class JsonParseException : public NeuroParseException
+// Test-only adapter shared by the native value and ownership bridge checks.
+// Include after defining JsonValue and the renamed StandaloneParser.
+class NeuroParseError final : public JsonParseException
 {
 public:
-    using NeuroParseException::NeuroParseException;
+    explicit NeuroParseError(const JsonParseException& error)
+        : JsonParseException(error), reason(error.GetReason()) {}
 
-    JsonParseException(const std::string& reason, std::size_t, std::size_t)
-        : NeuroParseException(reason) {}
+    const char* what() const noexcept override { return reason.c_str(); }
+
+private:
+    std::string reason;
+};
+
+struct JsonParser
+{
+    static JsonValue Parse(const std::string& input)
+    {
+        try
+        {
+            return JsonValue(StandaloneParser::Parse(input));
+        }
+        catch (const JsonParseException& error)
+        {
+            throw NeuroParseError(error);
+        }
+    }
 };

@@ -32,6 +32,7 @@ void CheckConsumerError(const JsonParseException& error, const std::string& mess
 #else
     EXPECT_EQ(error.what(), full);
 #endif
+    EXPECT_EQ(error.GetReason(), message);
     EXPECT_EQ(error.GetLine(), line);
     EXPECT_EQ(error.GetColumn(), column);
     EXPECT_EQ(error.JsonParseException::what(), full);

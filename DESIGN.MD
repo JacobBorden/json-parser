@@ -60,6 +60,11 @@ on output, even when the parser accepted them as nonzero.
 ### Error Handling
 The parser uses C++ exceptions. The `JsonParseException` class (derived from `std::exception`) is thrown whenever the parser encounters malformed JSON, such as unexpected characters or truncated inputs.
 
+Use `GetReason()` for the original message without a generated location.
+It returns a string by value and preserves location-like text in the input
+message. `what()` still includes the location when a line was supplied.
+The accessor adds no fields or virtual methods.
+
 A comma in an object must separate two members. A closing brace after a comma
 and optional whitespace raises `JsonParseException` at the brace, including
 inside nested objects. Empty objects remain valid.
