@@ -4,13 +4,18 @@ set -euo pipefail
 mode=${2-}
 errors=${3-}
 if [[ $# -lt 1 || $# -gt 3 ||
-      ( $# -ge 2 && $mode != --direct && $mode != --load-only && $mode != --adapted && $mode != --bridge ) ||
+      ( $# -ge 2 && $mode != --direct && $mode != --neuro-328 && $mode != --load-only &&
+                     $mode != --adapted && $mode != --bridge ) ||
       ( $# -eq 3 && ( $mode != --bridge || $errors != --neuro-errors ) ) ]]; then
-    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--direct|--load-only|--adapted|--bridge [--neuro-errors]]" >&2
+    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--direct|--neuro-328|--load-only|--adapted|--bridge [--neuro-errors]]" >&2
     exit 2
 fi
 
 neuro_pin=a40b27d2d1fa35be7de7e1b1d68d69b44d58492f
+if [[ $mode == --neuro-328 ]]; then
+    # This consumer revision leaves the model and vocabulary trees to JsonValue.
+    neuro_pin=95157900462bf5dd36ba5bfb4795c4ba953ee656
+fi
 fixture=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 parser_pin=$(git -C "$fixture" rev-parse HEAD)
 scratch=$(mktemp -d)
@@ -21,7 +26,7 @@ inputs=(src)
 if [[ $errors == --neuro-errors ]]; then
     inputs+=(tests/test_json.cpp)
 fi
-if [[ $mode == --bridge ]]; then
+if [[ $mode == --bridge || $mode == --neuro-328 ]]; then
     inputs+=(tests/test_neuronet.cpp tests/test_vocabulary.cpp)
 fi
 git -C "$1" archive "$neuro_pin" -- "${inputs[@]}" | tar -x -C "$scratch"
@@ -45,13 +50,13 @@ build_consumer() {
 if [[ $mode != --direct ]]; then
     build_consumer consumer src/utilities/json/json.cpp
 fi
-if [[ $mode == --direct || $mode == --load-only ]]; then
+if [[ $mode == --direct || $mode == --load-only || $mode == --neuro-328 ]]; then
     # Replace only the vendored dependency, preserving Neuro's include paths.
     printf '#include "../../../json.h"\n' > src/utilities/json/json.hpp
     printf '#include "../../../json_exception.h"\n' > src/utilities/json/json_exception.hpp
     if [[ $mode == --direct ]]; then
         build_consumer consumer json.cpp "${sanitizers[@]}"
-    else
+    elif [[ $mode == --load-only ]]; then
         # Unused cleanup paths need a mutable accessor to compile. The loader
         # keeps the standalone tree intact. Never call manual cleanup here.
         sed -i '/&GetObJect()/a\    auto& GetObject() { return GetObJect(); }' json.h
@@ -84,7 +89,29 @@ if [[ $mode == --load-only ]]; then
     exit 0
 fi
 
-if [[ $mode == --adapted ]]; then
+run_core_tests() {
+    local binary=$1
+    shift
+    local filter='VocabularyTest.*:NeuroNetJSONTest.*:NeuroNetStringInputTest.*'
+    filter+=':NeuroNetTest.Serialization:NeuroNetTest.ToCustomJsonString:NeuroNetTest.SaveLoadStringActivations'
+    "./$binary" --gtest_filter="$filter" --gtest_color=no | tee results.log
+    grep -Fxq '[  PASSED  ] 40 tests.' results.log
+
+    g++ "${flags[@]}" "${sanitizers[@]}" -fopenmp -I. -Isrc/utilities \
+        "$fixture/neuro_vocabulary.cpp" src/utilities/vocabulary.cpp "$@" -o vocabulary
+    ./vocabulary | tee results.log
+    grep -Fxq '9/9 vocabulary checks passed' results.log
+}
+
+if [[ $mode == --neuro-328 ]]; then
+    # Only the upstream test file still deletes children and clears the map.
+    # Leave all production callers and the standalone API untouched.
+    sed -i -E 's/[[:blank:]]+$//' tests/test_neuronet.cpp
+    git apply --include='tests/test_neuronet.cpp' "$fixture/neuro-core-json.patch"
+    build_consumer standalone -I. json.cpp "${sanitizers[@]}" tests/test_{neuronet,vocabulary}.cpp
+    run_core_tests standalone json.cpp
+    candidate=standalone
+elif [[ $mode == --adapted ]]; then
     # The vendored binary is complete. Adapt only the disposable production sources.
     sed -i -E 's/[[:blank:]]+$//' src/neural_network/neuronet.{cpp,h} src/utilities/vocabulary.{cpp,h}
     git apply --include='src/*' "$fixture/neuro-core-json.patch"
@@ -113,18 +140,11 @@ elif [[ $mode == --bridge ]]; then
     fi
 
     # Run the upstream cases without modifying their manual cleanup paths.
-    filter='VocabularyTest.*:NeuroNetJSONTest.*:NeuroNetStringInputTest.*'
-    filter+=':NeuroNetTest.Serialization:NeuroNetTest.ToCustomJsonString:NeuroNetTest.SaveLoadStringActivations'
-    ./bridge --gtest_filter="$filter" --gtest_color=no | tee results.log
-    grep -Fxq '[  PASSED  ] 40 tests.' results.log
-
-    g++ "${flags[@]}" "${sanitizers[@]}" "${bridge_flags[@]}" -fopenmp -I. -Isrc/utilities \
-        "$fixture/neuro_vocabulary.cpp" src/utilities/vocabulary.cpp parser.o -o vocabulary
-    ./vocabulary
+    run_core_tests bridge parser.o "${bridge_flags[@]}"
     candidate=bridge
 fi
 
-if [[ $mode == --adapted || $mode == --bridge ]]; then
+if [[ $mode == --adapted || $mode == --bridge || $mode == --neuro-328 ]]; then
     run_case consumer Save C
     for locale in C de_DE.utf8; do
         run_case "$candidate" Reload "$locale"

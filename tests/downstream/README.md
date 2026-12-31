@@ -302,6 +302,35 @@ The overload alone cannot make manual deletion safe. The loader binary
 must skip saving, vocabulary loading and string input. Keep the separate
 `--direct` check below as the test of the unmodified parser API.
 
+### Direct model and vocabulary exchange with Neuro PR 328
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL --neuro-328
+```
+
+This comparison needs a local copy of Neuro commit
+`95157900462bf5dd36ba5bfb4795c4ba953ee656` from
+[PR 328](https://github.com/JacobBorden/Neuro-Net-DLL/pull/328).
+Both binaries use that revision. Its model and vocabulary code leaves
+child destruction to the JSON tree. The candidate replaces only the
+vendored dependency, using the standalone parser and its original headers
+without a mutable accessor, copying bridge or diagnostic adapter.
+
+Two output tests still delete children and call `GetObject().clear()`.
+Those calls fail to compile against the const map. In the temporary export
+the runner uses GNU sed to trim trailing whitespace in `test_neuronet.cpp`
+and applies only that file's hunks from `neuro-core-json.patch`. These
+redirect the includes and remove the two cleanup blocks. All assertions,
+the vocabulary tests and both production callers stay unchanged.
+
+Expect 40 core and vocabulary tests, nine vocabulary checks, nine exchanges
+and four recovery and subnormal checks. The candidate runs under ASan,
+leak detection and UBSan in C and, for the locale fixtures, de_DE.utf8.
+Three exchange controls use the unsanitized vendored parser in C.
+This comparison covers a separate consumer revision. It does not resolve
+the cleanup conflict on the original pin below, qualify PR 328 as a whole
+or test the full Neuro suite.
+
 ### Direct dependency check
 
 ```sh
