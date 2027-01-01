@@ -14,7 +14,7 @@ echo "Neuro $neuro_pin, parser $parser_pin"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 git -C "$1" archive "$neuro_pin" -- tests/test_json.cpp src/utilities/json | tar -x -C "$scratch"
-git -C "$parser" archive "$parser_pin" -- json.cpp json.h json_exception.h tests/downstream/neuro_json_errors.hpp | tar -x -C "$scratch"
+git -C "$parser" archive "$parser_pin" -- json.cpp json.h json_exception.h tests/downstream/neuro_{json,native}_errors.hpp | tar -x -C "$scratch"
 cd "$scratch"
 
 run_suite() {
@@ -33,12 +33,7 @@ sanitizers=(-fno-omit-frame-pointer -fsanitize=address,undefined)
 if [[ ${2-} == --neuro-errors ]]; then
     # Rename only the parser so the adapter can present Neuro's Parse API.
     # Keep the standalone JsonValue and JsonParseException in both modes.
-    cat > src/utilities/json/json.hpp <<'EOF'
-#define JsonParser StandaloneParser
-#include "../../../json.h"
-#undef JsonParser
-#include "../../../tests/downstream/neuro_json_errors.hpp"
-EOF
+    printf '#include "../../../tests/downstream/neuro_native_errors.hpp"\n' > src/utilities/json/json.hpp
     g++ -std=c++17 -DNDEBUG -O1 -g "${sanitizers[@]}" -DJsonParser=StandaloneParser -c json.cpp -o parser.o
     run_suite neuro_errors parser.o "${sanitizers[@]}"
 else

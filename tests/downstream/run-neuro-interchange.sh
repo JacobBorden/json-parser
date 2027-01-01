@@ -6,8 +6,8 @@ errors=${3-}
 if [[ $# -lt 1 || $# -gt 3 ||
       ( $# -ge 2 && $mode != --direct && $mode != --neuro-328 && $mode != --load-only &&
                      $mode != --adapted && $mode != --bridge ) ||
-      ( $# -eq 3 && ( $mode != --bridge || $errors != --neuro-errors ) ) ]]; then
-    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--direct|--neuro-328|--load-only|--adapted|--bridge [--neuro-errors]]" >&2
+      ( $# -eq 3 && ( ( $mode != --bridge && $mode != --neuro-328 ) || $errors != --neuro-errors ) ) ]]; then
+    echo "Usage: bash $0 <local Neuro-Net-DLL Git repository> [--direct|--neuro-328 [--neuro-errors]|--load-only|--adapted|--bridge [--neuro-errors]]" >&2
     exit 2
 fi
 
@@ -103,13 +103,35 @@ run_core_tests() {
     grep -Fxq '9/9 vocabulary checks passed' results.log
 }
 
+run_diagnostics() {
+    local binary=$1 expected_json=$2
+    "./$binary" --gtest_filter='NeuroBridgeErrors.*' --gtest_color=no | tee results.log
+    grep -Fxq '[  PASSED  ] 3 tests.' results.log
+    if [[ $errors == --neuro-errors ]]; then
+        "./$binary" --gtest_filter='JsonLibTest.*' --gtest_color=no | tee results.log
+        grep -Fxq "[  PASSED  ] $expected_json tests." results.log
+    fi
+}
+
 if [[ $mode == --neuro-328 ]]; then
     # Only the upstream test file still deletes children and clears the map.
     # Leave all production callers and the standalone API untouched.
     sed -i -E 's/[[:blank:]]+$//' tests/test_neuronet.cpp
     git apply --include='tests/test_neuronet.cpp' "$fixture/neuro-core-json.patch"
-    build_consumer standalone -I. json.cpp "${sanitizers[@]}" tests/test_{neuronet,vocabulary}.cpp
-    run_core_tests standalone json.cpp
+    parser_args=(json.cpp)
+    upstream=(tests/test_neuronet.cpp tests/test_vocabulary.cpp)
+    if [[ $errors == --neuro-errors ]]; then
+        # Rename only the parser. Both callers and JSON tests use the native tree.
+        printf '#include "../../../tests/downstream/neuro_native_errors.hpp"\n' > src/utilities/json/json.hpp
+        g++ "${flags[@]}" "${sanitizers[@]}" -DJsonParser=StandaloneParser -c json.cpp -o parser.o
+        parser_args=(parser.o -DNEURO_REASON_ONLY)
+        upstream+=("$fixture/neuro_bridge_errors.cpp" tests/test_json.cpp)
+    fi
+    build_consumer standalone -I. "${parser_args[@]}" "${sanitizers[@]}" "${upstream[@]}"
+    if [[ $errors == --neuro-errors ]]; then
+        run_diagnostics standalone 52
+    fi
+    run_core_tests standalone "${parser_args[@]}"
     candidate=standalone
 elif [[ $mode == --adapted ]]; then
     # The vendored binary is complete. Adapt only the disposable production sources.
@@ -132,12 +154,7 @@ elif [[ $mode == --bridge ]]; then
         -DJsonParser=StandaloneParser -c json.cpp -o parser.o
     build_consumer bridge -I. parser.o "${sanitizers[@]}" "${bridge_flags[@]}" \
         "$fixture/neuro_bridge_errors.cpp" "${upstream[@]}"
-    ./bridge --gtest_filter='NeuroBridgeErrors.*' --gtest_color=no | tee results.log
-    grep -Fxq '[  PASSED  ] 3 tests.' results.log
-    if [[ $errors == --neuro-errors ]]; then
-        ./bridge --gtest_filter='JsonLibTest.*' --gtest_color=no | tee results.log
-        grep -Fxq '[  PASSED  ] 48 tests.' results.log
-    fi
+    run_diagnostics bridge 48
 
     # Run the upstream cases without modifying their manual cleanup paths.
     run_core_tests bridge parser.o "${bridge_flags[@]}"

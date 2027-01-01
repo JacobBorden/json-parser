@@ -331,6 +331,27 @@ This comparison covers a separate consumer revision. It does not resolve
 the cleanup conflict on the original pin below, qualify PR 328 as a whole
 or test the full Neuro suite.
 
+### Check Neuro PR 328 diagnostics with the native JSON tree
+
+```sh
+bash tests/downstream/run-neuro-interchange.sh /path/to/Neuro-Net-DLL --neuro-328 --neuro-errors
+```
+
+Use this separate mode to check Neuro's reason-only exception messages
+alongside model reload and vocabulary handling. It wraps only the parser
+entry point using the same test adapter as the JSON-only comparison.
+The owning value type, production callers and all 52 upstream JSON tests
+stay unchanged. The two output tests still need the cleanup patch above.
+
+Expect 52 JSON tests (including four ownership tests) and three diagnostic
+checks in addition to the counts above. The checks verify that the original
+parser still reports the location and that both Neuro input paths expose
+the reason while retaining the coordinates and full base exception message.
+Without the adapter, the separate JSON suite passes 51 of 52 cases.
+`JsonLibTest.ParseErrorUnexpectedEndObject` expects the reason without
+`at line 1, column 16`. A passing adapter run does not establish direct
+diagnostic compatibility.
+
 ### Direct dependency check
 
 ```sh
