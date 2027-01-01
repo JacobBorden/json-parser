@@ -8,6 +8,9 @@
 #include <stdexcept>
 #include <cmath>
 #include <cstdio>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 #include "json_exception.h"
 enum class JsonValueType{
 	Null,
@@ -89,8 +92,12 @@ struct JsonValue{
 				return "null";
 			case JsonValueType::Boolean:
 				return boolean_value ? "true":"false";
-			case JsonValueType::Number:
-				return std::to_string(number_value);
+			case JsonValueType::Number: {
+				std::ostringstream number;
+				number.imbue(std::locale::classic());
+				number << std::fixed << std::setprecision(6) << number_value;
+				return number.str();
+			}
 			case JsonValueType::String:
 				return "\"" + EscapeString(string_value) + "\"";
 			case JsonValueType::Array:

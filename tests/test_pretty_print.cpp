@@ -1,6 +1,7 @@
 #include "../json.h"
 #include <iostream>
 #include <limits>
+#include <locale>
 #include <stdexcept>
 #include <string>
 
@@ -67,12 +68,34 @@ void TestCompactCompatibility() {
           "Compact output should ignore indentation");
 }
 
+class GroupedNumericPunctuation : public std::numpunct<char> {
+    char do_decimal_point() const override { return ','; }
+    char do_thousands_sep() const override { return '.'; }
+    std::string do_grouping() const override { return "\3"; }
+};
+
+void TestNumericSerializationWithCppLocale() {
+    const JsonValue value = JsonParser::Parse("[1234.125, -0.0, 1e-12]");
+    const std::locale grouped(std::locale::classic(), new GroupedNumericPunctuation);
+    const std::locale previous = std::locale::global(grouped);
+    const std::string compact = value.ToString();
+    const std::string pretty = value.ToString(true);
+    const std::locale after = std::locale::global(previous);
+
+    Check(after == grouped, "Serialization changed the caller's C++ locale");
+    Check(compact == "[1234.125000, -0.000000, 0.000000]",
+          "Compact numbers must use a period, no grouping, and fixed precision");
+    Check(pretty == "[\n  1234.125000,\n  -0.000000,\n  0.000000\n]",
+          "Pretty printing must use the same numeric format");
+}
+
 int main() {
     try {
         TestPrettyPrint();
         TestEmptyPrettyPrint();
         TestInvalidIndentation();
         TestCompactCompatibility();
+        TestNumericSerializationWithCppLocale();
         std::cout << "All pretty print tests passed.\n";
     } catch (const std::exception& exception) {
         std::cerr << exception.what() << std::endl;
